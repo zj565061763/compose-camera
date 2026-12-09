@@ -30,7 +30,7 @@
 ### 预览与设备选择
 
 - `CameraPreview.cameraId == null` 时使用设备列表第一项；非空时精确选择。
-- 指定的 `cameraId` 不存在时报告 `CAMERA_NOT_FOUND`，禁止隐式回退。
+- 指定的 `cameraId` 不存在时报告 `CameraNotFound`，禁止隐式回退。
 - `CameraPreviewState` 不能在多个同时存在的预览间共享。
 - 共享 `CameraDevicesState` 不代表支持多个相机会话同时运行。
 - `displayRotation == null` 时监听当前 View 所在显示器的旋转；显式值必须是 `Surface.ROTATION_*`，同时作用于预览显示和帧旋转。
@@ -71,12 +71,12 @@
 
 | 模块文件 | 职责 |
 |---|---|
-| `CameraPreview.kt` | Compose 布局、显示旋转监听、错误派发与 retry 刷新协调 |
-| `CameraPreviewState.kt` | 预览状态快照、`CameraSessionController` 控制挂载与故障合并 |
+| `CameraPreview.kt` | Compose 布局、显示旋转监听与错误派发 |
+| `CameraPreviewState.kt` | 预览状态快照、`CameraSessionController` 控制挂载、retry 设备刷新协调与故障合并 |
 | `PreviewTransform.kt` | 预览布局修饰符、预览几何、宽高比选择、原始帧到预览矩阵与截图绘制 |
 | `Nv21.kt` | `YUV_420_888` 转 NV21、尺寸边界校验与 NV21 转 JPEG |
-| `CameraDevicesState.kt` / `CameraDevicesLoader.kt` | 设备状态与带版本号去重的异步设备枚举 |
-| `CameraSession.kt` | 单次 CameraX 生命周期绑定、流状态首帧门控、截图与相机状态错误转发 |
+| `CameraDeviceInfo.kt` / `CameraDevicesState.kt` / `CameraDevicesLoader.kt` | 设备模型、设备状态、平台顺序匹配与带版本号去重的异步设备枚举 |
+| `CameraSession.kt` / `ListenableFutures.kt` | 单次 CameraX 生命周期绑定、流状态首帧门控、截图、相机状态错误转发与 `ListenableFuture` 回调解包 |
 | `CameraFocusController.kt` | 单次自动对焦能力检测、首帧自动对焦与显式对焦请求 |
 | `CameraFramePipeline.kt` | 分析单线程执行器、原始帧分析器与动态间隔采样器 |
 
@@ -103,7 +103,7 @@
 - 零尺寸是正常的隐藏或布局过渡，不报告错误。
 - 会话通过 `bindToLifecycle` 交给 CameraX 管理，Lifecycle 进入 `STARTED` 时打开相机，进入 `STOPPED` 时关闭。
 - 绑定前 Lifecycle 已销毁时直接跳过，CameraX 会静默忽略这类绑定。
-- 用例构建、传感器旋转角读取与 `bindToLifecycle` 全程纳入异常捕获，厂商 HAL 异常统一包装为 `CAMERA_OPEN_FAILED`。
+- 用例构建、传感器旋转角读取与 `bindToLifecycle` 全程纳入异常捕获，厂商 HAL 异常统一包装为 `CameraOpenFailed`。
 - 关闭会话先解绑 `SurfaceProvider` 与分析器，再只解绑本会话创建的用例，不得影响进程内其他 CameraX 使用方。
 - `LifecycleOwner`、显示旋转、cameraId、帧处理模式、retry generation 或相关设备快照变化会重建会话。
 - 普通布局尺寸、`contentScale`、镜像模式、处理间隔、用户 lambda 或 `onError` lambda 实例变化只更新显示、坐标、采样间隔或回调引用，不得重建会话。
@@ -185,8 +185,8 @@
 - 设备枚举故障在枚举成功或调用 `retry()` 后清除，新会话首帧不清除它。
 - 对焦、帧处理和截图异常不得写入 `failure`，只通过 `onError` 作为诊断事件报告。
 - `CameraPreviewException` 区分无设备、目标不存在、打开或配置失败以及运行错误。
-- 绑定或配置失败报告为 `CAMERA_OPEN_FAILED` 并保留 cause。
-- CameraX 相机状态错误在 `OPEN` 或 `CLOSING` 状态报告为 `CAMERA_RUNTIME_ERROR`，其余状态报告为 `CAMERA_OPEN_FAILED`，`cameraErrorCode` 为 `CameraState` 错误码。
+- 绑定或配置失败报告为 `CameraOpenFailed` 并保留 cause。
+- CameraX 相机状态错误在 `OPEN` 或 `CLOSING` 状态报告为 `CameraRuntimeError`，其余状态报告为 `CameraOpenFailed`，`cameraErrorCode` 为 `CameraState` 错误码。
 - 同一个相机状态错误只报告一次，错误消失后再次出现时重新报告。
 
 ## 测试与验证

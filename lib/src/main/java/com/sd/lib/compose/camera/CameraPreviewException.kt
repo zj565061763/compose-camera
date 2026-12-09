@@ -10,15 +10,15 @@ class CameraPreviewException internal constructor(
 ) : RuntimeException(message, cause) {
   enum class Reason {
     /** 当前没有可用摄像头 */
-    NO_AVAILABLE_CAMERA,
+    NoAvailableCamera,
 
     /** 指定的 cameraId 不存在 */
-    CAMERA_NOT_FOUND,
+    CameraNotFound,
 
     /** 无法打开或配置摄像头 */
-    CAMERA_OPEN_FAILED,
+    CameraOpenFailed,
 
     /** 摄像头运行期间报告错误 */
-    CAMERA_RUNTIME_ERROR,
+    CameraRuntimeError,
   }
 }

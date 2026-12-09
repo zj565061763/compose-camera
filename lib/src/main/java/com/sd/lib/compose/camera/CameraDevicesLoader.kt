@@ -8,7 +8,6 @@ import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
-import java.util.concurrent.ExecutionException
 
 /** 异步读取设备列表，结果在主线程回调 */
 internal fun interface CameraDevicesSource {
@@ -41,23 +40,13 @@ internal class CameraDevicesLoader(
 /** 设备列表与 CameraX 可打开的摄像头保持一致 */
 internal class CameraXDevicesSource(private val context: Context) : CameraDevicesSource {
   override fun load(onResult: (Result<List<CameraDeviceInfo>>) -> Unit) {
-    val future = ProcessCameraProvider.getInstance(context)
-    future.addListener(
-      {
-        val result = try {
-          val devices = future.get()
-            .platformOrderedCameraInfos(context)
-            .mapNotNull(::toCameraDeviceInfoOrNull)
-          Result.success(devices)
-        } catch (error: ExecutionException) {
-          Result.failure(error.cause ?: error)
-        } catch (error: Exception) {
-          Result.failure(error)
-        }
-        onResult(result)
-      },
-      ContextCompat.getMainExecutor(context),
-    )
+    ProcessCameraProvider.getInstance(context).addCallback(ContextCompat.getMainExecutor(context)) { result ->
+      onResult(
+        result.mapCatching { provider ->
+          provider.platformOrderedCameraInfos(context).mapNotNull(::toCameraDeviceInfoOrNull)
+        },
+      )
+    }
   }
 }
 
@@ -79,6 +68,28 @@ internal fun ProcessCameraProvider.platformOrderedCameraInfos(context: Context):
   }
 }
 
+/** 按平台设备顺序查找目标摄像头，[cameraId] 为 `null` 时选择第一项 */
+internal fun ProcessCameraProvider.findCamera(
+  context: Context,
+  cameraId: String?,
+): Pair<CameraInfo, String>? {
+  for (info in platformOrderedCameraInfos(context)) {
+    val id = info.cameraIdOrNull() ?: continue
+    if (cameraId == null || id == cameraId) {
+      return info to id
+    }
+  }
+  return null
+}
+
+internal fun List<CameraDeviceInfo>.findDevice(cameraId: String?): CameraDeviceInfo? {
+  return if (cameraId == null) {
+    firstOrNull()
+  } else {
+    firstOrNull { it.cameraId == cameraId }
+  }
+}
+
 @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
 internal fun CameraInfo.cameraIdOrNull(): String? {
   return try {
@@ -96,8 +107,8 @@ internal fun CameraInfo.resolveCameraLensOrNull(): CameraLens? {
     return null
   }
   return when (facing) {
-    CameraSelector.LENS_FACING_FRONT -> CameraLens.FRONT
-    CameraSelector.LENS_FACING_BACK -> CameraLens.BACK
+    CameraSelector.LENS_FACING_FRONT -> CameraLens.Front
+    CameraSelector.LENS_FACING_BACK -> CameraLens.Back
     else -> null
   }
 }

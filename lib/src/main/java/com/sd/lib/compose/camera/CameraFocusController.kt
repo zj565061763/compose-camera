@@ -10,7 +10,6 @@ import androidx.camera.core.CameraInfo
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import java.util.concurrent.CancellationException
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 
 /** 抽象底层对焦能力，便于测试与扩展更多对焦控制 */
@@ -82,26 +81,13 @@ internal class CameraXFocusOperations(
       onResult(error.takeUnless { it is CameraControl.OperationCanceledException })
       return
     }
-    future.addListener(
-      {
-        try {
-          future.get()
-          onResult(null)
-        } catch (error: ExecutionException) {
-          // 新的对焦请求或会话关闭会取消进行中的请求，不视为错误
-          val cause = error.cause ?: error
-          onResult(cause.takeUnless { it is CameraControl.OperationCanceledException })
-        } catch (_: CancellationException) {
-          onResult(null)
-        } catch (error: InterruptedException) {
-          Thread.currentThread().interrupt()
-          onResult(error)
-        } catch (error: Exception) {
-          onResult(error)
-        }
-      },
-      mainExecutor,
-    )
+    future.addCallback(mainExecutor) { result ->
+      // 新的对焦请求或会话关闭会取消进行中的请求，不视为错误
+      val error = result.exceptionOrNull()?.takeUnless {
+        it is CameraControl.OperationCanceledException || it is CancellationException
+      }
+      onResult(error)
+    }
   }
 }
 

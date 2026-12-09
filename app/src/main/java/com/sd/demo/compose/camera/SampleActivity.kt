@@ -111,7 +111,7 @@ private fun CameraContent(
   val devices by devicesState.devices
   var selectedCameraId by rememberSaveable { mutableStateOf(devices.firstOrNull()?.cameraId) }
 
-  var mirrorMode by rememberSaveable { mutableStateOf(CameraMirrorMode.AUTO) }
+  var mirrorMode by rememberSaveable { mutableStateOf(CameraMirrorMode.Auto) }
   var screenshot by remember { mutableStateOf<Bitmap?>(null) }
 
   val previewResolution = state.previewResolution.value
@@ -189,9 +189,9 @@ private fun CameraContent(
     Button(
       onClick = {
         mirrorMode = when (mirrorMode) {
-          CameraMirrorMode.AUTO -> CameraMirrorMode.ON
-          CameraMirrorMode.ON -> CameraMirrorMode.OFF
-          CameraMirrorMode.OFF -> CameraMirrorMode.AUTO
+          CameraMirrorMode.Auto -> CameraMirrorMode.On
+          CameraMirrorMode.On -> CameraMirrorMode.Off
+          CameraMirrorMode.Off -> CameraMirrorMode.Auto
         }
       },
     ) {

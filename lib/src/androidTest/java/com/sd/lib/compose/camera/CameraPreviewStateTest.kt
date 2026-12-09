@@ -27,7 +27,7 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun createTransformToPreview_cropCentersFrame() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(200, 200), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(200, 200), ContentScale.Crop, CameraMirrorMode.Off)
     state.startSession(session(contentSize = IntSize(640, 480), rawFrame = rawFrame(IntSize(640, 480), 0)))
 
     val matrix = checkNotNull(state.createTransformToPreview(currentFrame(state, 640, 480, 0)))
@@ -52,7 +52,7 @@ class CameraPreviewStateTest {
     expectedCorners.forEach { (rotation, expected) ->
       val state = CameraPreviewState()
       val contentSize = IntSize(400, 300).rotate(rotation)
-      state.updatePreviewLayout(contentSize, ContentScale.Fit, CameraMirrorMode.OFF)
+      state.updatePreviewLayout(contentSize, ContentScale.Fit, CameraMirrorMode.Off)
       state.startSession(session(contentSize = contentSize, rawFrame = rawFrame(IntSize(400, 300), rotation)))
 
       val matrix = checkNotNull(state.createTransformToPreview(currentFrame(state, 400, 300, rotation)))
@@ -67,7 +67,7 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun createTransformToPreview_appliesRawFrameCropRect() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Fit, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Fit, CameraMirrorMode.Off)
     state.startSession(
       session(
         contentSize = IntSize(100, 100),
@@ -85,7 +85,7 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun createTransformToPreview_targetMirrorFlipsAroundPreviewCenter() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.ON)
+    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.On)
     state.startSession(session(contentSize = IntSize(2, 2), rawFrame = rawFrame(IntSize(2, 2), 0)))
     val rawMatrix = checkNotNull(state.createTransformToPreview(currentFrame(state, 2, 2, 0)))
     val bitmap = Bitmap.createBitmap(4, 3, Bitmap.Config.ARGB_8888)
@@ -101,7 +101,7 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun startSession_autoMirrorResolvesFromNewSessionImmediately() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.AUTO)
+    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.Auto)
     val backSession = session(
       contentSize = IntSize(2, 2),
       isPreviewMirrored = false,
@@ -112,10 +112,10 @@ class CameraPreviewStateTest {
     val backMatrix = checkNotNull(state.createTransformToPreview(currentFrame(state, 2, 2, 0)))
     assertPoints(floatArrayOf(0f, 0f).also(backMatrix::mapPoints), 0.5f, 0f)
 
-    // 后置摄像头下 AUTO 与 OFF 的目标镜像均为 false，不应使当前 token 失效
-    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.OFF)
+    // 后置摄像头下 Auto 与 Off 的目标镜像均为 false，不应使当前 token 失效
+    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.Off)
     assertThat(state.isFrameTransformCurrent(backToken)).isTrue()
-    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.AUTO)
+    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.Auto)
     assertThat(state.isFrameTransformCurrent(backToken)).isTrue()
 
     // 切换到前置摄像头首帧上屏时，不等下一帧重组即发布镜像矩阵，且后续重组保持同一 token
@@ -130,7 +130,7 @@ class CameraPreviewStateTest {
     val frontMatrix = checkNotNull(state.createTransformToPreview(currentFrame(state, 2, 2, 0)))
     assertPoints(floatArrayOf(0f, 0f).also(frontMatrix::mapPoints), 3.5f, 0f)
 
-    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.AUTO)
+    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.Auto)
     assertThat(state.isFrameTransformCurrent(frontToken)).isTrue()
   }
 
@@ -138,7 +138,7 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun createTransformToPreview_rejectsMismatchedFrame() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
     state.startSession(session(contentSize = IntSize(100, 100), rawFrame = rawFrame(IntSize(100, 100), 90)))
 
     assertThat(state.createTransformToPreview(currentFrame(state, 100, 100, 0))).isNull()
@@ -150,7 +150,7 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun startSession_doesNotPublishTransformForInvalidRawFrameLayout() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
     val invalidLayouts = listOf(
       RawFrameLayout(bufferSize = IntSize(640, 480), cropRect = IntRect.Zero, rotationDegrees = 0),
       RawFrameLayout(bufferSize = IntSize(640, 480), cropRect = IntRect(100, 100, 50, 100), rotationDegrees = 0),
@@ -163,7 +163,7 @@ class CameraPreviewStateTest {
       assertThat(state.currentTransformIdentity()).isNull()
       assertThat(state.isFrameTransformCurrent(token)).isFalse()
       assertThat(state.createTransformToPreview(currentFrame(state, 640, 480, 0))).isNull()
-      assertThat(state.capturePreview(CameraMirrorMode.AUTO) { twoColorBitmap() }).isNull()
+      assertThat(state.captureSampledFrame { twoColorBitmap() }).isNull()
     }
   }
 
@@ -171,7 +171,7 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun createTransformToPreview_sampledFrameUsesSizeRecordedBeforeRecycle() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(4, 3), ContentScale.Fit, CameraMirrorMode.Off)
     state.startSession(session(contentSize = IntSize(2, 2)))
     val bitmap = Bitmap.createBitmap(4, 3, Bitmap.Config.ARGB_8888)
     val frame = CameraFrame.PreviewSampled(bitmap, 0, state.currentTransformIdentity())
@@ -185,15 +185,15 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun transformToken_invalidatesOnSessionLayoutScaleOrMirrorChange() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
     assertThat(state.currentTransformIdentity()).isNull()
 
     val session = session(contentSize = IntSize(100, 100))
     state.startSession(session)
     val changes = listOf<() -> Unit>(
-      { state.updatePreviewLayout(IntSize(200, 200), ContentScale.Crop, CameraMirrorMode.OFF) },
-      { state.updatePreviewLayout(IntSize(200, 200), ContentScale.Fit, CameraMirrorMode.OFF) },
-      { state.updatePreviewLayout(IntSize(200, 200), ContentScale.Fit, CameraMirrorMode.ON) },
+      { state.updatePreviewLayout(IntSize(200, 200), ContentScale.Crop, CameraMirrorMode.Off) },
+      { state.updatePreviewLayout(IntSize(200, 200), ContentScale.Fit, CameraMirrorMode.Off) },
+      { state.updatePreviewLayout(IntSize(200, 200), ContentScale.Fit, CameraMirrorMode.On) },
       { state.startSession(session(contentSize = IntSize(100, 100))) },
     )
     changes.forEach { change ->
@@ -209,17 +209,17 @@ class CameraPreviewStateTest {
   fun transformToken_keepsIdentityForSameLayoutAndClearsWithoutGeometry() {
     val state = CameraPreviewState()
     val session = session(contentSize = IntSize(100, 100))
-    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
     state.startSession(session)
     val identity = state.currentTransformIdentity()
 
-    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
     assertThat(state.currentTransformIdentity()).isSameInstanceAs(identity)
 
-    state.updatePreviewLayout(IntSize.Zero, ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize.Zero, ContentScale.Crop, CameraMirrorMode.Off)
     assertThat(state.currentTransformIdentity()).isNull()
 
-    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
     state.clearSession(session)
     assertThat(state.currentTransformIdentity()).isNull()
     assertThat(state.previewResolution.value).isEqualTo(IntSize.Zero)
@@ -231,7 +231,7 @@ class CameraPreviewStateTest {
     val state = CameraPreviewState()
     val oldSession = session(contentSize = IntSize(100, 100))
     val newSession = session(contentSize = IntSize(100, 100))
-    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
     state.startSession(oldSession)
     state.startSession(newSession)
 
@@ -317,7 +317,7 @@ class CameraPreviewStateTest {
       session.onCameraStateChanged(CameraState.create(CameraState.Type.PENDING_OPEN, inUseError))
       assertThat(errors).hasSize(1)
       val reported = state.failure.value as CameraPreviewException
-      assertThat(reported.reason).isEqualTo(CameraPreviewException.Reason.CAMERA_OPEN_FAILED)
+      assertThat(reported.reason).isEqualTo(CameraPreviewException.Reason.CameraOpenFailed)
       assertThat(reported.cameraErrorCode).isEqualTo(CameraState.ERROR_CAMERA_IN_USE)
 
       // 首帧尚未上屏前收到 OPEN 不得提前清除故障
@@ -372,18 +372,18 @@ class CameraPreviewStateTest {
 
   @Test
   @UiThreadTest
-  fun capturePreview_rendersContentBoundsAndRequestedMirror() {
+  fun capturePreviewBitmap_rendersContentBoundsAndRequestedMirror() {
     val state = CameraPreviewState()
     // 预览区域 4×2，内容 2×2 居中，左右各留 1 像素透明
-    state.updatePreviewLayout(IntSize(4, 2), ContentScale.Fit, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(4, 2), ContentScale.Fit, CameraMirrorMode.Off)
     state.startSession(session(contentSize = IntSize(2, 2), isPreviewMirrored = true))
 
-    val unmirrored = checkNotNull(state.capturePreview(CameraMirrorMode.OFF) { twoColorBitmap() }).data
-    val mirrored = checkNotNull(state.capturePreview(CameraMirrorMode.AUTO) { twoColorBitmap() }).data
+    val unmirrored = checkNotNull(state.capturePreviewBitmap(CameraMirrorMode.Off) { twoColorBitmap() })
+    val mirrored = checkNotNull(state.capturePreviewBitmap(CameraMirrorMode.Auto) { twoColorBitmap() })
 
     assertThat(unmirrored.width).isEqualTo(4)
     assertThat(Color.alpha(unmirrored.getPixel(0, 0))).isEqualTo(0)
-    // 截图包含平台镜像，OFF 需要翻转回来
+    // 截图包含平台镜像，Off 需要翻转回来
     assertThat(unmirrored.getPixel(1, 0)).isEqualTo(Color.BLUE)
     assertThat(unmirrored.getPixel(2, 0)).isEqualTo(Color.RED)
     assertThat(mirrored.getPixel(1, 0)).isEqualTo(Color.RED)
@@ -394,16 +394,16 @@ class CameraPreviewStateTest {
 
   @Test
   @UiThreadTest
-  fun capturePreview_returnsNullWithoutSessionAndTransfersMatchingBitmap() {
+  fun captureSampledFrame_returnsNullWithoutSessionAndTransfersMatchingBitmap() {
     val state = CameraPreviewState()
-    state.updatePreviewLayout(IntSize(2, 2), ContentScale.Crop, CameraMirrorMode.OFF)
+    state.updatePreviewLayout(IntSize(2, 2), ContentScale.Crop, CameraMirrorMode.Off)
     var captured = false
-    assertThat(state.capturePreview(CameraMirrorMode.AUTO) { twoColorBitmap().also { captured = true } }).isNull()
+    assertThat(state.captureSampledFrame { twoColorBitmap().also { captured = true } }).isNull()
     assertThat(captured).isFalse()
 
     state.startSession(session(contentSize = IntSize(2, 2)))
     val source = twoColorBitmap()
-    val frame = checkNotNull(state.capturePreview(CameraMirrorMode.AUTO) { source })
+    val frame = checkNotNull(state.captureSampledFrame { source })
 
     assertThat(frame.data).isSameInstanceAs(source)
     assertThat(frame.rotationDegrees).isEqualTo(0)

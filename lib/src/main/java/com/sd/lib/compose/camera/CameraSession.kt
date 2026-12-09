@@ -7,7 +7,6 @@ import android.util.Size
 import androidx.annotation.MainThread
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
-import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -26,7 +25,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
-import java.util.concurrent.ExecutionException
 
 internal data class CameraSessionConfig(
   val cameraId: String?,
@@ -79,30 +77,17 @@ internal class CameraSession(
 
   @MainThread
   fun start() {
-    val future = ProcessCameraProvider.getInstance(context)
-    future.addListener(
-      {
-        if (_closed) return@addListener
-        val provider = try {
-          future.get()
-        } catch (error: ExecutionException) {
-          fail(error.cause ?: error)
-          return@addListener
-        } catch (error: Exception) {
-          fail(error)
-          return@addListener
-        }
-        bind(provider)
-      },
-      _mainExecutor,
-    )
+    ProcessCameraProvider.getInstance(context).addCallback(_mainExecutor) { result ->
+      if (_closed) return@addCallback
+      result.fold(onSuccess = ::bind, onFailure = ::fail)
+    }
   }
 
   @MainThread
   override fun takeScreenshot(mirrorMode: CameraMirrorMode): Bitmap? {
     if (_closed) return null
     return try {
-      state.capturePreview(mirrorMode, previewView::getBitmap)?.data
+      state.capturePreviewBitmap(mirrorMode, previewView::getBitmap)
     } catch (error: Exception) {
       onError(error)
       null
@@ -139,7 +124,7 @@ internal class CameraSession(
   private fun bind(provider: ProcessCameraProvider) {
     // CameraX 会静默忽略已销毁 LifecycleOwner 的绑定
     if (_closed || lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
-    val (cameraInfo, resolvedCameraId) = provider.platformOrderedCameraInfos(context).findCamera(config.cameraId)
+    val (cameraInfo, resolvedCameraId) = provider.findCamera(context, config.cameraId)
       ?: run {
         fail(cameraSelectionException(config.cameraId))
         return
@@ -172,7 +157,7 @@ internal class CameraSession(
         FrameProcessorMode.PreviewSampled -> {
           sampler = PreviewFrameSampler(
             frameProcessor = frameProcessor,
-            captureFrame = { state.capturePreview(CameraMirrorMode.OFF, previewView::getBitmap) },
+            captureFrame = { state.captureSampledFrame(previewView::getBitmap) },
             analysisExecutor = analysisExecutor,
             onError = onError,
           )
@@ -225,8 +210,7 @@ internal class CameraSession(
     val session = createPreviewSession() ?: return
     _activeSession = session
     state.startSession(session)
-    _focusController?.onSessionStarted()
-    _sampler?.start()
+    resumeSessionWork()
   }
 
   private fun createPreviewSession(): PreviewSession? {
@@ -235,7 +219,7 @@ internal class CameraSession(
     val analysisInfo = _analysis?.let { it.resolutionInfo ?: return null }
     return PreviewSession(
       contentSize = previewInfo.cropSize().rotate(previewInfo.rotationDegrees),
-      isPreviewMirrored = camera.cameraInfo.resolveCameraLensOrNull() == CameraLens.FRONT,
+      isPreviewMirrored = camera.cameraInfo.resolveCameraLensOrNull() == CameraLens.Front,
       resolution = (analysisInfo ?: previewInfo).resolution.toIntSize(),
       rawFrame = analysisInfo?.let { info ->
         RawFrameLayout(
@@ -250,12 +234,21 @@ internal class CameraSession(
   private fun stopActiveSession() {
     val session = _activeSession
     _activeSession = null
-    _focusController?.onSessionStopped()
-    _sampler?.stop()
+    pauseSessionWork()
     if (session != null) {
       resetRawAnalyzer()
       state.clearSession(session)
     }
+  }
+
+  private fun resumeSessionWork() {
+    _focusController?.onSessionStarted()
+    _sampler?.start()
+  }
+
+  private fun pauseSessionWork() {
+    _focusController?.onSessionStopped()
+    _sampler?.stop()
   }
 
   private fun onLifecycleEvent(event: Lifecycle.Event) {
@@ -310,11 +303,9 @@ internal class CameraSession(
     if (_activeSession != null) {
       if (cameraState.type == CameraState.Type.OPEN && error == null) {
         state.clearSessionFailure()
-        _focusController?.onSessionStarted()
-        _sampler?.start()
+        resumeSessionWork()
       } else if (cameraState.type != CameraState.Type.OPEN) {
-        _focusController?.onSessionStopped()
-        _sampler?.stop()
+        pauseSessionWork()
       }
     }
   }
@@ -328,12 +319,12 @@ internal class CameraSession(
 private fun cameraSelectionException(cameraId: String?): CameraPreviewException {
   return if (cameraId == null) {
     CameraPreviewException(
-      reason = CameraPreviewException.Reason.NO_AVAILABLE_CAMERA,
+      reason = CameraPreviewException.Reason.NoAvailableCamera,
       message = "No camera is available.",
     )
   } else {
     CameraPreviewException(
-      reason = CameraPreviewException.Reason.CAMERA_NOT_FOUND,
+      reason = CameraPreviewException.Reason.CameraNotFound,
       message = "Camera ID '$cameraId' is not available.",
     )
   }
@@ -341,7 +332,7 @@ private fun cameraSelectionException(cameraId: String?): CameraPreviewException 
 
 private fun cameraOpenException(cameraId: String, cause: Exception): CameraPreviewException {
   return CameraPreviewException(
-    reason = CameraPreviewException.Reason.CAMERA_OPEN_FAILED,
+    reason = CameraPreviewException.Reason.CameraOpenFailed,
     message = "Failed to open or configure camera ID '$cameraId'.",
     cause = cause,
   )
@@ -352,24 +343,14 @@ private fun cameraStateException(type: CameraState.Type, error: CameraState.Stat
   val isRuntimeError = type == CameraState.Type.OPEN || type == CameraState.Type.CLOSING
   return CameraPreviewException(
     reason = if (isRuntimeError) {
-      CameraPreviewException.Reason.CAMERA_RUNTIME_ERROR
+      CameraPreviewException.Reason.CameraRuntimeError
     } else {
-      CameraPreviewException.Reason.CAMERA_OPEN_FAILED
+      CameraPreviewException.Reason.CameraOpenFailed
     },
     message = "The camera reported error code ${error.code} in state $type.",
     cameraErrorCode = error.code,
     cause = error.cause,
   )
-}
-
-private fun List<CameraInfo>.findCamera(cameraId: String?): Pair<CameraInfo, String>? {
-  for (info in this) {
-    val id = info.cameraIdOrNull() ?: continue
-    if (cameraId == null || id == cameraId) {
-      return info to id
-    }
-  }
-  return null
 }
 
 internal fun resolutionSelector(aspectRatio: Int, maxSize: Size?): ResolutionSelector {

@@ -247,7 +247,7 @@ class CameraFramePipelineTest {
       rawFrame = null,
     )
     runOnMainSync {
-      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
       state.startSession(oldSession)
     }
     val oldToken = CameraFrameTransformToken(state.currentTransformIdentity())
@@ -261,7 +261,7 @@ class CameraFramePipelineTest {
           deliveredFrames.add(frame)
         }
       },
-      currentFrameTransform = state::currentFrameTransform,
+      currentFrameTransform = { state.currentFrameTransform(oldSession) },
       onError = errors::add,
     )
     val image = FakeYuvImageProxy(
@@ -315,7 +315,7 @@ class CameraFramePipelineTest {
       rawFrame = null,
     )
     runOnMainSync {
-      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
       state.startSession(session1)
     }
     val conversionEntered = CountDownLatch(1)
@@ -397,7 +397,7 @@ class CameraFramePipelineTest {
       rawFrame = null,
     )
     runOnMainSync {
-      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
+      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
       state.startSession(session1)
     }
     val activeSessionRef = AtomicReference<PreviewSession?>(session1)

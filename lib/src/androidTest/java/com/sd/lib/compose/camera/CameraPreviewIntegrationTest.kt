@@ -165,8 +165,8 @@ class CameraPreviewIntegrationTest {
     // 真机首帧刚打开时可能处于自动曝光跳变阶段，等待连续两次截图画面稳定后校验镜像一致性
     _composeRule.waitUntil(TIMEOUT_MILLIS) {
       _composeRule.runOnUiThread {
-        val mirrored = state.takeScreenshot(CameraMirrorMode.ON) ?: return@runOnUiThread false
-        val unmirrored = state.takeScreenshot(CameraMirrorMode.OFF)
+        val mirrored = state.takeScreenshot(CameraMirrorMode.On) ?: return@runOnUiThread false
+        val unmirrored = state.takeScreenshot(CameraMirrorMode.Off)
         if (unmirrored == null) {
           mirrored.recycle()
           return@runOnUiThread false
@@ -233,7 +233,7 @@ class CameraPreviewIntegrationTest {
     _composeRule.runOnIdle {
       val failure = state.failure.value as CameraPreviewException
       assertThat(failure).isSameInstanceAs(error.get())
-      assertThat(failure.reason).isEqualTo(CameraPreviewException.Reason.CAMERA_NOT_FOUND)
+      assertThat(failure.reason).isEqualTo(CameraPreviewException.Reason.CameraNotFound)
       assertThat(state.displayedSession.value).isNull()
     }
   }
@@ -380,7 +380,7 @@ class CameraPreviewIntegrationTest {
     assumeCameraAvailable()
     val state = CameraPreviewState()
     var size by mutableStateOf(240)
-    var mirrorMode by mutableStateOf(CameraMirrorMode.AUTO)
+    var mirrorMode by mutableStateOf(CameraMirrorMode.Auto)
     var processor by mutableStateOf(FrameProcessor.Preview {})
     val error = AtomicReference<Throwable?>()
 
@@ -396,7 +396,7 @@ class CameraPreviewIntegrationTest {
     waitForSession(state, error)
     val session = checkNotNull(_composeRule.runOnIdle { state.displayedSession.value })
     // 选择与当前显示状态相反的镜像模式，确保目标镜像确实变化
-    val flippedMirrorMode = if (session.isPreviewMirrored) CameraMirrorMode.OFF else CameraMirrorMode.ON
+    val flippedMirrorMode = if (session.isPreviewMirrored) CameraMirrorMode.Off else CameraMirrorMode.On
 
     // 布局和镜像变化使旧 token 失效，回调实例变化不影响坐标变换
     val changes = listOf<Triple<String, Boolean, () -> Unit>>(
@@ -567,7 +567,7 @@ class CameraPreviewIntegrationTest {
           .onSizeChanged { previewSize ->
             val previewView = previewViewRef
             if (session == null && previewView != null && previewSize.width > 0 && previewSize.height > 0) {
-              state.updatePreviewLayout(previewSize, ContentScale.Crop, CameraMirrorMode.AUTO)
+              state.updatePreviewLayout(previewSize, ContentScale.Crop, CameraMirrorMode.Auto)
               session = CameraSession(
                 context = previewView.context,
                 lifecycleOwner = _composeRule.activity,
@@ -605,7 +605,7 @@ class CameraPreviewIntegrationTest {
         val inUseError = CameraState.StateError.create(CameraState.ERROR_CAMERA_IN_USE)
         activeSession.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING, inUseError))
         val failure = state.failure.value as CameraPreviewException
-        assertThat(failure.reason).isEqualTo(CameraPreviewException.Reason.CAMERA_OPEN_FAILED)
+        assertThat(failure.reason).isEqualTo(CameraPreviewException.Reason.CameraOpenFailed)
         assertThat(failure.cameraErrorCode).isEqualTo(CameraState.ERROR_CAMERA_IN_USE)
         assertThat(activeSession.isSamplerRunning).isFalse()
 

@@ -46,6 +46,9 @@ class CameraPreviewState internal constructor() {
   private var _devicesFailure: Throwable? = null
 
   private var _sessionController: CameraSessionController? = null
+  private var _devicesState: CameraDevicesState? = null
+  private var _pendingRetryDevicesState: CameraDevicesState? = null
+  private var _pendingRetryRefreshVersion = 0
 
   /** 当前会话的帧分辨率（启用原始帧处理时为原始帧分辨率，否则为预览流分辨率），会话未运行时为 [IntSize.Zero] */
   val previewResolution: State<IntSize> = _previewResolution
@@ -60,7 +63,7 @@ class CameraPreviewState internal constructor() {
    * 预览尚未产生有效帧、已经离开组合或发生普通截图异常时返回 `null`；截图异常同时通过 [CameraPreview] 的 `onError` 报告。
    */
   @MainThread
-  fun takeScreenshot(mirrorMode: CameraMirrorMode = CameraMirrorMode.AUTO): Bitmap? {
+  fun takeScreenshot(mirrorMode: CameraMirrorMode = CameraMirrorMode.Auto): Bitmap? {
     return _sessionController?.takeScreenshot(mirrorMode)
   }
 
@@ -81,6 +84,14 @@ class CameraPreviewState internal constructor() {
     _devicesFailure = null
     updateFailure()
     _retryGeneration.intValue++
+    val devicesState = _devicesState
+    val versionBefore = devicesState?.refreshVersion?.value ?: 0
+    if (devicesState != null && devicesState.requestRefresh() && devicesState.refreshVersion.value == versionBefore) {
+      _pendingRetryDevicesState = devicesState
+      _pendingRetryRefreshVersion = versionBefore
+    } else {
+      clearPendingRetryRefresh()
+    }
   }
 
   /** 判断异步结果是否仍属于当前预览变换 */
@@ -125,15 +136,6 @@ class CameraPreviewState internal constructor() {
   @AnyThread
   internal fun currentTransformIdentity(): CameraFrameTransformIdentity? {
     return _snapshot.get().transformIdentity
-  }
-
-  @AnyThread
-  internal fun currentFrameTransform(): FrameTransformSnapshot {
-    val snapshot = _snapshot.get()
-    return FrameTransformSnapshot(
-      session = snapshot.session,
-      transformIdentity = snapshot.transformIdentity,
-    )
   }
 
   @AnyThread
@@ -187,24 +189,36 @@ class CameraPreviewState internal constructor() {
     updateFailure()
   }
 
-  /**
-   * 截取当前预览区域并生成采样帧
-   *
-   * [capture] 返回预览控件显示的画面，其中包含平台镜像；[mirrorMode] 决定输出图片的镜像状态。
-   */
+  /** 截取当前预览区域并按 [mirrorMode] 渲染输出图片，[capture] 返回包含平台镜像的预览控件画面 */
   @MainThread
-  internal fun capturePreview(mirrorMode: CameraMirrorMode, capture: () -> Bitmap?): CameraFrame.PreviewSampled? {
+  internal fun capturePreviewBitmap(mirrorMode: CameraMirrorMode, capture: () -> Bitmap?): Bitmap? {
+    return capturePreviewBitmap(_snapshot.get(), mirrorMode, capture)
+  }
+
+  /** 截取当前预览区域并生成移除平台镜像的采样帧 */
+  @MainThread
+  internal fun captureSampledFrame(capture: () -> Bitmap?): CameraFrame.PreviewSampled? {
     val snapshot = _snapshot.get()
     val transformIdentity = snapshot.transformIdentity ?: return null
-    val session = snapshot.session ?: return null
-    val geometry = snapshot.geometry ?: return null
-    val source = capture() ?: return null
-    val shouldMirror = mirrorMode.isMirrored(session.isPreviewMirrored) != session.isPreviewMirrored
+    val bitmap = capturePreviewBitmap(snapshot, CameraMirrorMode.Off, capture) ?: return null
     return CameraFrame.PreviewSampled(
-      data = renderPreviewBitmap(source, geometry, shouldMirror),
+      data = bitmap,
       rotationDegrees = 0,
       transformIdentity = transformIdentity,
     )
+  }
+
+  @MainThread
+  internal fun syncDevicesState(devicesState: CameraDevicesState, devicesRefreshVersion: Int) {
+    _devicesState = devicesState
+    if (!isRetryRefreshPending(devicesState, devicesRefreshVersion)) {
+      clearPendingRetryRefresh()
+    }
+  }
+
+  internal fun isRetryRefreshPending(devicesState: CameraDevicesState, devicesRefreshVersion: Int): Boolean {
+    return _pendingRetryDevicesState === devicesState &&
+      devicesRefreshVersion == _pendingRetryRefreshVersion
   }
 
   @MainThread
@@ -225,6 +239,8 @@ class CameraPreviewState internal constructor() {
   @MainThread
   internal fun reset() {
     _sessionController = null
+    _devicesState = null
+    clearPendingRetryRefresh()
     _snapshot.set(PreviewSnapshot())
     _displayedSession.value = null
     _previewResolution.value = IntSize.Zero
@@ -232,6 +248,23 @@ class CameraPreviewState internal constructor() {
     _devicesFailure = null
     updateFailure()
     _retryGeneration.intValue = 0
+  }
+
+  private fun capturePreviewBitmap(
+    snapshot: PreviewSnapshot,
+    mirrorMode: CameraMirrorMode,
+    capture: () -> Bitmap?,
+  ): Bitmap? {
+    val session = snapshot.session ?: return null
+    val geometry = snapshot.geometry ?: return null
+    val source = capture() ?: return null
+    val shouldMirror = mirrorMode.isMirrored(session.isPreviewMirrored) != session.isPreviewMirrored
+    return renderPreviewBitmap(source, geometry, shouldMirror)
+  }
+
+  private fun clearPendingRetryRefresh() {
+    _pendingRetryDevicesState = null
+    _pendingRetryRefreshVersion = 0
   }
 
   private fun updateFailure() {
@@ -275,7 +308,7 @@ private data class PreviewSnapshot(
   val transformIdentity: CameraFrameTransformIdentity? = null,
   val previewSize: IntSize = IntSize.Zero,
   val contentScale: ContentScale = ContentScale.Crop,
-  val mirrorMode: CameraMirrorMode = CameraMirrorMode.AUTO,
+  val mirrorMode: CameraMirrorMode = CameraMirrorMode.Auto,
   val isMirrored: Boolean = false,
   val geometry: PreviewGeometry? = null,
 )

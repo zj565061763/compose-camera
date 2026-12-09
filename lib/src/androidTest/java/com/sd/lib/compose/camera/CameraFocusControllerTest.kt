@@ -12,6 +12,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.lang.reflect.Proxy
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
@@ -107,19 +108,24 @@ class CameraFocusControllerTest {
     syncOperations.triggerCenterFocus(syncResults::add)
     assertThat(syncResults).containsExactly(syncError)
 
-    val interruptedResults = mutableListOf<Throwable?>()
-    val interruptedError = InterruptedException("interrupted")
-    val interruptedOperations = CameraXFocusOperations(
-      camera = fakeCamera(isSupported = true) { immediateThrowingFuture(interruptedError) },
+    val asyncError = IllegalStateException("async focus failed")
+    val asyncResults = mutableListOf<Throwable?>()
+    val asyncOperations = CameraXFocusOperations(
+      camera = fakeCamera(isSupported = true) { immediateThrowingFuture(ExecutionException(asyncError)) },
       mainExecutor = Executor(Runnable::run),
     )
-    try {
-      interruptedOperations.triggerCenterFocus(interruptedResults::add)
-      assertThat(Thread.currentThread().isInterrupted).isTrue()
-    } finally {
-      Thread.interrupted()
-    }
-    assertThat(interruptedResults).containsExactly(interruptedError)
+    asyncOperations.triggerCenterFocus(asyncResults::add)
+    assertThat(asyncResults).containsExactly(asyncError)
+
+    val canceledResults = mutableListOf<Throwable?>()
+    val canceledOperations = CameraXFocusOperations(
+      camera = fakeCamera(isSupported = true) {
+        immediateThrowingFuture(ExecutionException(CameraControl.OperationCanceledException("canceled")))
+      },
+      mainExecutor = Executor(Runnable::run),
+    )
+    canceledOperations.triggerCenterFocus(canceledResults::add)
+    assertThat(canceledResults).containsExactly(null)
 
     val unsupportedResults = mutableListOf<Throwable?>()
     val unsupportedOperations = CameraXFocusOperations(

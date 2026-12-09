@@ -44,7 +44,7 @@ fun CameraPreview(
   state: CameraPreviewState = rememberCameraPreviewState(),
   devicesState: CameraDevicesState = rememberCameraDevicesState(),
   cameraId: String? = null,
-  mirrorMode: CameraMirrorMode = CameraMirrorMode.AUTO,
+  mirrorMode: CameraMirrorMode = CameraMirrorMode.Auto,
   contentScale: ContentScale = ContentScale.Crop,
   displayRotation: Int? = null,
   onError: (Throwable) -> Unit = {},
@@ -64,32 +64,23 @@ fun CameraPreview(
   val analysisExecutor = remember { CameraAnalysisExecutor() }
   var previewView by remember { mutableStateOf<PreviewView?>(null) }
   var previewSize by remember { mutableStateOf(IntSize.Zero) }
-  val currentPreviewSize by rememberUpdatedState(previewSize)
 
   val devices by devicesState.devices
   val hasLoadedDevices by devicesState.hasLoadedDevices
   val devicesRefreshVersion by devicesState.refreshVersion
-  val selectedDevice = if (cameraId == null) {
-    devices.firstOrNull()
-  } else {
-    devices.firstOrNull { it.cameraId == cameraId }
-  }
+  val selectedDevice = devices.findDevice(cameraId)
   val displayedSession by state.displayedSession
   // 会话上屏前按镜头方向预估平台镜像
-  val isPreviewMirrored = displayedSession?.isPreviewMirrored ?: (selectedDevice?.lens == CameraLens.FRONT)
+  val isPreviewMirrored = displayedSession?.isPreviewMirrored ?: (selectedDevice?.lens == CameraLens.Front)
   val targetMirrored = mirrorMode.isMirrored(isPreviewMirrored)
   val effectiveDisplayRotation = displayRotation ?: rememberDisplayRotation()
   val retryGeneration = state.retryGeneration
   val frameMode = frameProcessor.mode()
   val hasValidPreviewSize = previewSize.width > 0 && previewSize.height > 0
-  val isRetryPending = rememberIsRetryPending(
-    state = state,
-    devicesState = devicesState,
-    retryGeneration = retryGeneration,
-    devicesRefreshVersion = devicesRefreshVersion,
-  )
+  val isRetryPending = state.isRetryRefreshPending(devicesState, devicesRefreshVersion)
 
   SideEffect {
+    state.syncDevicesState(devicesState, devicesRefreshVersion)
     state.updatePreviewLayout(previewSize, contentScale, mirrorMode)
     state.notifyFrameProcessorUpdated()
   }
@@ -106,7 +97,7 @@ fun CameraPreview(
   }
 
   LaunchedEffect(state, devicesState, devicesRefreshVersion) {
-    if (isRetryPending) return@LaunchedEffect
+    if (state.isRetryRefreshPending(devicesState, devicesRefreshVersion)) return@LaunchedEffect
     val error = devicesState.error.value
     state.updateDevicesFailure(error)
     error?.also(errorDispatcher::dispatch)
@@ -138,7 +129,7 @@ fun CameraPreview(
         cameraId = cameraId,
         displayRotation = effectiveDisplayRotation,
         frameMode = frameMode,
-        previewViewSize = currentPreviewSize,
+        previewViewSize = previewSize,
       ),
       frameProcessor = { currentFrameProcessor },
       analysisExecutor = analysisExecutor,
@@ -180,26 +171,6 @@ fun CameraPreview(
       ),
     )
   }
-}
-
-/** 在新一次 [CameraPreviewState.retry] 触发的设备刷新完成前返回 `true`，避免过渡期按旧设备快照重绑会话或写回旧错误 */
-@Composable
-private fun rememberIsRetryPending(
-  state: CameraPreviewState,
-  devicesState: CameraDevicesState,
-  retryGeneration: Int,
-  devicesRefreshVersion: Int,
-): Boolean {
-  val coordinator = remember(state) { RetryRefreshCoordinator() }
-  val isPending = coordinator.isPending(devicesState, retryGeneration, devicesRefreshVersion)
-  SideEffect {
-    if (!isPending) coordinator.markSettled(retryGeneration)
-  }
-  DisposableEffect(coordinator, devicesState, retryGeneration) {
-    coordinator.onObserved(devicesState, retryGeneration)
-    onDispose { }
-  }
-  return isPending
 }
 
 /** 监听当前 View 所在显示器的旋转，包括不会触发 Configuration 变化的 180° 旋转 */
@@ -251,55 +222,6 @@ private fun rememberDisplayRotation(): Int {
     }
   }
   return rotation
-}
-
-private class RetryRefreshCoordinator {
-  private val _syncSettleSignal = mutableIntStateOf(0)
-
-  private var _settledRetryGeneration = 0
-  private var _pendingDevicesState: CameraDevicesState? = null
-  private var _pendingRetryGeneration = 0
-  private var _refreshVersionBefore = 0
-
-  fun isPending(
-    devicesState: CameraDevicesState,
-    retryGeneration: Int,
-    devicesRefreshVersion: Int,
-  ): Boolean {
-    _syncSettleSignal.intValue
-    val isCompleted = retryGeneration == 0 ||
-      _settledRetryGeneration == retryGeneration ||
-      (_pendingDevicesState === devicesState &&
-        _pendingRetryGeneration == retryGeneration &&
-        devicesRefreshVersion != _refreshVersionBefore)
-    return !isCompleted
-  }
-
-  fun markSettled(retryGeneration: Int) {
-    _settledRetryGeneration = retryGeneration
-    _pendingDevicesState = null
-    _pendingRetryGeneration = 0
-    _refreshVersionBefore = 0
-  }
-
-  fun onObserved(devicesState: CameraDevicesState, retryGeneration: Int) {
-    if (retryGeneration == 0) {
-      markSettled(0)
-      return
-    }
-    if (_settledRetryGeneration == retryGeneration) return
-    val versionBefore = devicesState.refreshVersion.value
-    if (devicesState.requestRefresh() && devicesState.refreshVersion.value == versionBefore) {
-      _pendingDevicesState = devicesState
-      _pendingRetryGeneration = retryGeneration
-      _refreshVersionBefore = versionBefore
-    } else {
-      markSettled(retryGeneration)
-      if (devicesState.refreshVersion.value == versionBefore) {
-        _syncSettleSignal.intValue++
-      }
-    }
-  }
 }
 
 /** 始终排入主线程队列，使用户回调位于库内部 `try/catch` 之外；关闭后丢弃尚未送达的错误 */

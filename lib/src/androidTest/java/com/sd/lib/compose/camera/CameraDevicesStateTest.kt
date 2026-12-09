@@ -15,7 +15,7 @@ class CameraDevicesStateTest {
   fun refresh_publishesDevicesAndClearsError() {
     val state = CameraDevicesState()
     val loader = CameraDevicesLoader(state, _source)
-    val devices = listOf(CameraDeviceInfo("1", CameraLens.FRONT), CameraDeviceInfo("0", CameraLens.BACK))
+    val devices = listOf(CameraDeviceInfo("1", CameraLens.Front), CameraDeviceInfo("0", CameraLens.Back))
 
     loader.refresh()
     assertThat(state.isLoading.value).isTrue()

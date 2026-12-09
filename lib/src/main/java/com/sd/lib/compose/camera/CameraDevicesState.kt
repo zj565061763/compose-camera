@@ -3,20 +3,12 @@ package com.sd.lib.compose.camera
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-
-/** 一次枚举得到的摄像头，调用方应把 [cameraId] 视为不透明标识 */
-@Immutable
-data class CameraDeviceInfo(
-  val cameraId: String,
-  val lens: CameraLens?,
-)
 
 /** 可用摄像头列表及其加载状态 */
 @Stable
