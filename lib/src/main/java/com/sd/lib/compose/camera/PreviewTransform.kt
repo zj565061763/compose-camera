@@ -6,11 +6,16 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.camera.core.AspectRatio
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** 一次已经上屏的相机会话 */
 internal class PreviewSession(
@@ -64,6 +69,57 @@ internal fun calculatePreviewGeometry(
     scaleX = scale.scaleX,
     scaleY = scale.scaleY,
   )
+}
+
+/**
+ * 按 [contentScale] 把预览控件放到内容区域
+ *
+ * 控件保持相机内容的宽高比并按最大轴缩放以保留清晰度，因此 `PreviewView` 不会自行裁剪或留边；
+ * 非等比缩放和额外镜像围绕中心通过 Compose 图层完成。
+ */
+internal fun Modifier.previewContent(
+  contentSize: IntSize?,
+  contentScale: ContentScale,
+  isFlipped: Boolean,
+): Modifier {
+  return layout { measurable, constraints ->
+    val flipScaleX = if (isFlipped) -1f else 1f
+    val geometry = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight && contentSize != null) {
+      calculatePreviewGeometry(contentSize, IntSize(constraints.maxWidth, constraints.maxHeight), contentScale)
+    } else {
+      null
+    }
+    if (geometry == null || contentSize == null) {
+      val fillConstraints = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+        Constraints.fixed(constraints.maxWidth, constraints.maxHeight)
+      } else {
+        constraints
+      }
+      val placeable = measurable.measure(fillConstraints)
+      layout(placeable.width, placeable.height) {
+        placeable.placeWithLayer(0, 0) {
+          scaleX = flipScaleX
+        }
+      }
+    } else {
+      val baseScale = maxOf(geometry.scaleX, geometry.scaleY)
+      val placeable = measurable.measure(
+        Constraints.fixed(
+          width = (contentSize.width * baseScale).roundToInt().coerceAtLeast(1),
+          height = (contentSize.height * baseScale).roundToInt().coerceAtLeast(1),
+        ),
+      )
+      val x = ((constraints.maxWidth - placeable.width) / 2f).roundToInt()
+      val y = ((constraints.maxHeight - placeable.height) / 2f).roundToInt()
+      layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.placeWithLayer(x, y) {
+          transformOrigin = TransformOrigin(0.5f, 0.5f)
+          scaleX = flipScaleX * (geometry.scaleX / baseScale)
+          scaleY = geometry.scaleY / baseScale
+        }
+      }
+    }
+  }
 }
 
 /** 原始帧坐标依次经过裁剪、旋转、缩放和居中，映射到未镜像的 Compose 预览区域 */

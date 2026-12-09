@@ -1,5 +1,6 @@
 package com.sd.lib.compose.camera
 
+import android.graphics.Bitmap
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraInfo
@@ -24,8 +25,15 @@ class CameraFocusControllerTest {
     val state = CameraPreviewState()
     val controller = CameraFocusController(operations, errors::add)
     val sessionController = object : CameraSessionController {
+      override fun takeScreenshot(mirrorMode: CameraMirrorMode): Bitmap? {
+        return null
+      }
+
       override fun requestFocus() {
         controller.requestFocus()
+      }
+
+      override fun onFrameProcessorUpdated() {
       }
     }
     state.attachSessionController(sessionController)

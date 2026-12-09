@@ -17,7 +17,13 @@ import java.util.concurrent.atomic.AtomicReference
 /** 面向活动相机会话的控制接口，新增缩放、补光灯或点按对焦等能力时统一在此扩展 */
 internal interface CameraSessionController {
   @MainThread
+  fun takeScreenshot(mirrorMode: CameraMirrorMode): Bitmap?
+
+  @MainThread
   fun requestFocus()
+
+  @MainThread
+  fun onFrameProcessorUpdated()
 }
 
 /** 创建并记住当前预览的状态 */
@@ -39,7 +45,6 @@ class CameraPreviewState internal constructor() {
   private var _sessionFailure: Throwable? = null
   private var _devicesFailure: Throwable? = null
 
-  private var _takeScreenshotAction: ((CameraMirrorMode) -> Bitmap?)? = null
   private var _sessionController: CameraSessionController? = null
 
   /** 当前会话的帧分辨率（启用原始帧处理时为原始帧分辨率，否则为预览流分辨率），会话未运行时为 [IntSize.Zero] */
@@ -56,7 +61,7 @@ class CameraPreviewState internal constructor() {
    */
   @MainThread
   fun takeScreenshot(mirrorMode: CameraMirrorMode = CameraMirrorMode.AUTO): Bitmap? {
-    return _takeScreenshotAction?.invoke(mirrorMode)
+    return _sessionController?.takeScreenshot(mirrorMode)
   }
 
   /**
@@ -203,13 +208,8 @@ class CameraPreviewState internal constructor() {
   }
 
   @MainThread
-  internal fun attachTakeScreenshotAction(action: (CameraMirrorMode) -> Bitmap?) {
-    _takeScreenshotAction = action
-  }
-
-  @MainThread
-  internal fun detachTakeScreenshotAction(action: (CameraMirrorMode) -> Bitmap?) {
-    if (_takeScreenshotAction === action) _takeScreenshotAction = null
+  internal fun notifyFrameProcessorUpdated() {
+    _sessionController?.onFrameProcessorUpdated()
   }
 
   @MainThread
@@ -224,7 +224,6 @@ class CameraPreviewState internal constructor() {
 
   @MainThread
   internal fun reset() {
-    _takeScreenshotAction = null
     _sessionController = null
     _snapshot.set(PreviewSnapshot())
     _displayedSession.value = null

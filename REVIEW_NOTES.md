@@ -73,10 +73,10 @@
 |---|---|
 | `CameraPreview.kt` | Compose 布局、显示旋转监听、错误派发与 retry 刷新协调 |
 | `CameraPreviewState.kt` | 预览状态快照、`CameraSessionController` 控制挂载与故障合并 |
-| `PreviewTransform.kt` | 预览几何、宽高比选择、原始帧到预览矩阵与截图绘制 |
+| `PreviewTransform.kt` | 预览布局修饰符、预览几何、宽高比选择、原始帧到预览矩阵与截图绘制 |
 | `Nv21.kt` | `YUV_420_888` 转 NV21、尺寸边界校验与 NV21 转 JPEG |
 | `CameraDevicesState.kt` / `CameraDevicesLoader.kt` | 设备状态与带版本号去重的异步设备枚举 |
-| `CameraSession.kt` | 单次 CameraX 生命周期绑定、流状态首帧门控与相机状态错误转发 |
+| `CameraSession.kt` | 单次 CameraX 生命周期绑定、流状态首帧门控、截图与相机状态错误转发 |
 | `CameraFocusController.kt` | 单次自动对焦能力检测、首帧自动对焦与显式对焦请求 |
 | `CameraFramePipeline.kt` | 分析单线程执行器、原始帧分析器与动态间隔采样器 |
 
@@ -108,8 +108,7 @@
 - `LifecycleOwner`、显示旋转、cameraId、帧处理模式、retry generation 或相关设备快照变化会重建会话。
 - 普通布局尺寸、`contentScale`、镜像模式、处理间隔、用户 lambda 或 `onError` lambda 实例变化只更新显示、坐标、采样间隔或回调引用，不得重建会话。
 - 可恢复的相机错误由 CameraX 自动重连；外部条件恢复后可以调用 `CameraPreviewState.retry()` 重新绑定。
-- 截图入口只在对应 `CameraPreview` 组合期间有效，退出组合后必须解除。
-- 会话控制入口 `CameraSessionController` 只在对应会话存在期间有效，会话替换或退出组合后必须按实例身份解除。
+- 会话控制入口 `CameraSessionController`（含截图、单次对焦与采样配置更新）只在对应会话存在期间有效，会话替换或退出组合后必须按实例身份解除。
 - `CameraPreviewState.reset()` 必须同时清零 retry generation，避免同一状态实例再次组合时重放已消费的 `retry()`。
 
 ### 首帧

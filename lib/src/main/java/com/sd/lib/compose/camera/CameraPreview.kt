@@ -1,7 +1,6 @@
 package com.sd.lib.compose.camera
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -21,17 +20,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlin.math.roundToInt
 
 /**
  * Compose 摄像头预览
@@ -67,7 +62,6 @@ fun CameraPreview(
   val currentFrameProcessor by rememberUpdatedState(frameProcessor)
   val errorDispatcher = remember { MainThreadErrorDispatcher { error -> currentOnError(error) } }
   val analysisExecutor = remember { CameraAnalysisExecutor() }
-  val sessionHolder = remember { ActiveSessionHolder() }
   var previewView by remember { mutableStateOf<PreviewView?>(null) }
   var previewSize by remember { mutableStateOf(IntSize.Zero) }
   val currentPreviewSize by rememberUpdatedState(previewSize)
@@ -88,25 +82,16 @@ fun CameraPreview(
   val retryGeneration = state.retryGeneration
   val frameMode = frameProcessor.mode()
   val hasValidPreviewSize = previewSize.width > 0 && previewSize.height > 0
-
-  var settledRetryGeneration by remember(state) { mutableIntStateOf(0) }
-  var pendingRetry by remember(state) { mutableStateOf<PendingRetryRefresh?>(null) }
-  val isRetryCompleted = retryGeneration == 0 ||
-    settledRetryGeneration == retryGeneration ||
-    pendingRetry?.let { pending ->
-      pending.devicesState === devicesState &&
-        pending.retryGeneration == retryGeneration &&
-        devicesRefreshVersion != pending.refreshVersionBefore
-    } == true
-  val isRetryPending = !isRetryCompleted
+  val isRetryPending = rememberIsRetryPending(
+    state = state,
+    devicesState = devicesState,
+    retryGeneration = retryGeneration,
+    devicesRefreshVersion = devicesRefreshVersion,
+  )
 
   SideEffect {
-    if (isRetryCompleted && settledRetryGeneration != retryGeneration) {
-      settledRetryGeneration = retryGeneration
-      pendingRetry = null
-    }
     state.updatePreviewLayout(previewSize, contentScale, mirrorMode)
-    sessionHolder.session?.onFrameProcessorUpdated()
+    state.notifyFrameProcessorUpdated()
   }
 
   DisposableEffect(state) {
@@ -118,27 +103,6 @@ fun CameraPreview(
       errorDispatcher.close()
       analysisExecutor.close()
     }
-  }
-
-  // retry() 时先触发设备枚举并等待刷新完成，避免按旧设备快照过渡绑定一次再二次重绑
-  DisposableEffect(state, devicesState, retryGeneration) {
-    if (retryGeneration == 0) {
-      settledRetryGeneration = 0
-      pendingRetry = null
-    } else if (!isRetryCompleted) {
-      val versionBefore = devicesState.refreshVersion.value
-      if (devicesState.requestRefresh() && devicesState.refreshVersion.value == versionBefore) {
-        pendingRetry = PendingRetryRefresh(
-          devicesState = devicesState,
-          retryGeneration = retryGeneration,
-          refreshVersionBefore = versionBefore,
-        )
-      } else {
-        settledRetryGeneration = retryGeneration
-        pendingRetry = null
-      }
-    }
-    onDispose { }
   }
 
   LaunchedEffect(state, devicesState, devicesRefreshVersion) {
@@ -184,28 +148,12 @@ fun CameraPreview(
       },
       onError = errorDispatcher::dispatch,
     )
-    sessionHolder.session = session
     session.start()
     state.attachSessionController(session)
     onDispose {
-      if (sessionHolder.session === session) sessionHolder.session = null
       state.detachSessionController(session)
       session.close()
     }
-  }
-
-  DisposableEffect(state, currentPreviewView) {
-    if (currentPreviewView == null) return@DisposableEffect onDispose { }
-    val takeScreenshot: (CameraMirrorMode) -> Bitmap? = { screenshotMirrorMode ->
-      try {
-        state.capturePreview(screenshotMirrorMode, currentPreviewView::getBitmap)?.data
-      } catch (error: Exception) {
-        errorDispatcher.dispatch(error)
-        null
-      }
-    }
-    state.attachTakeScreenshotAction(takeScreenshot)
-    onDispose { state.detachTakeScreenshotAction(takeScreenshot) }
   }
 
   Box(
@@ -234,55 +182,24 @@ fun CameraPreview(
   }
 }
 
-/**
- * 按 [contentScale] 把预览控件放到内容区域
- *
- * 控件保持相机内容的宽高比并按最大轴缩放以保留清晰度，因此 `PreviewView` 不会自行裁剪或留边；
- * 非等比缩放和额外镜像围绕中心通过 Compose 图层完成。
- */
-private fun Modifier.previewContent(
-  contentSize: IntSize?,
-  contentScale: ContentScale,
-  isFlipped: Boolean,
-): Modifier {
-  return layout { measurable, constraints ->
-    val flipScaleX = if (isFlipped) -1f else 1f
-    val geometry = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight && contentSize != null) {
-      calculatePreviewGeometry(contentSize, IntSize(constraints.maxWidth, constraints.maxHeight), contentScale)
-    } else {
-      null
-    }
-    if (geometry == null || contentSize == null) {
-      val fillConstraints = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
-        Constraints.fixed(constraints.maxWidth, constraints.maxHeight)
-      } else {
-        constraints
-      }
-      val placeable = measurable.measure(fillConstraints)
-      layout(placeable.width, placeable.height) {
-        placeable.placeWithLayer(0, 0) {
-          scaleX = flipScaleX
-        }
-      }
-    } else {
-      val baseScale = maxOf(geometry.scaleX, geometry.scaleY)
-      val placeable = measurable.measure(
-        Constraints.fixed(
-          width = (contentSize.width * baseScale).roundToInt().coerceAtLeast(1),
-          height = (contentSize.height * baseScale).roundToInt().coerceAtLeast(1),
-        ),
-      )
-      val x = ((constraints.maxWidth - placeable.width) / 2f).roundToInt()
-      val y = ((constraints.maxHeight - placeable.height) / 2f).roundToInt()
-      layout(constraints.maxWidth, constraints.maxHeight) {
-        placeable.placeWithLayer(x, y) {
-          transformOrigin = TransformOrigin(0.5f, 0.5f)
-          scaleX = flipScaleX * (geometry.scaleX / baseScale)
-          scaleY = geometry.scaleY / baseScale
-        }
-      }
-    }
+/** 在新一次 [CameraPreviewState.retry] 触发的设备刷新完成前返回 `true`，避免过渡期按旧设备快照重绑会话或写回旧错误 */
+@Composable
+private fun rememberIsRetryPending(
+  state: CameraPreviewState,
+  devicesState: CameraDevicesState,
+  retryGeneration: Int,
+  devicesRefreshVersion: Int,
+): Boolean {
+  val coordinator = remember(state) { RetryRefreshCoordinator() }
+  val isPending = coordinator.isPending(devicesState, retryGeneration, devicesRefreshVersion)
+  SideEffect {
+    if (!isPending) coordinator.markSettled(retryGeneration)
   }
+  DisposableEffect(coordinator, devicesState, retryGeneration) {
+    coordinator.onObserved(devicesState, retryGeneration)
+    onDispose { }
+  }
+  return isPending
 }
 
 /** 监听当前 View 所在显示器的旋转，包括不会触发 Configuration 变化的 180° 旋转 */
@@ -336,15 +253,54 @@ private fun rememberDisplayRotation(): Int {
   return rotation
 }
 
-private class ActiveSessionHolder {
-  var session: CameraSession? = null
-}
+private class RetryRefreshCoordinator {
+  private val _syncSettleSignal = mutableIntStateOf(0)
 
-private data class PendingRetryRefresh(
-  val devicesState: CameraDevicesState,
-  val retryGeneration: Int,
-  val refreshVersionBefore: Int,
-)
+  private var _settledRetryGeneration = 0
+  private var _pendingDevicesState: CameraDevicesState? = null
+  private var _pendingRetryGeneration = 0
+  private var _refreshVersionBefore = 0
+
+  fun isPending(
+    devicesState: CameraDevicesState,
+    retryGeneration: Int,
+    devicesRefreshVersion: Int,
+  ): Boolean {
+    _syncSettleSignal.intValue
+    val isCompleted = retryGeneration == 0 ||
+      _settledRetryGeneration == retryGeneration ||
+      (_pendingDevicesState === devicesState &&
+        _pendingRetryGeneration == retryGeneration &&
+        devicesRefreshVersion != _refreshVersionBefore)
+    return !isCompleted
+  }
+
+  fun markSettled(retryGeneration: Int) {
+    _settledRetryGeneration = retryGeneration
+    _pendingDevicesState = null
+    _pendingRetryGeneration = 0
+    _refreshVersionBefore = 0
+  }
+
+  fun onObserved(devicesState: CameraDevicesState, retryGeneration: Int) {
+    if (retryGeneration == 0) {
+      markSettled(0)
+      return
+    }
+    if (_settledRetryGeneration == retryGeneration) return
+    val versionBefore = devicesState.refreshVersion.value
+    if (devicesState.requestRefresh() && devicesState.refreshVersion.value == versionBefore) {
+      _pendingDevicesState = devicesState
+      _pendingRetryGeneration = retryGeneration
+      _refreshVersionBefore = versionBefore
+    } else {
+      markSettled(retryGeneration)
+      if (devicesState.refreshVersion.value == versionBefore) {
+        _syncSettleSignal.intValue++
+      }
+    }
+  }
+}
 
 /** 始终排入主线程队列，使用户回调位于库内部 `try/catch` 之外；关闭后丢弃尚未送达的错误 */
 internal class MainThreadErrorDispatcher(

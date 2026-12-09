@@ -1,6 +1,7 @@
 package com.sd.lib.compose.camera
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Rational
 import android.util.Size
 import androidx.annotation.MainThread
@@ -98,12 +99,23 @@ internal class CameraSession(
   }
 
   @MainThread
+  override fun takeScreenshot(mirrorMode: CameraMirrorMode): Bitmap? {
+    if (_closed) return null
+    return try {
+      state.capturePreview(mirrorMode, previewView::getBitmap)?.data
+    } catch (error: Exception) {
+      onError(error)
+      null
+    }
+  }
+
+  @MainThread
   override fun requestFocus() {
     if (!_closed) _focusController?.requestFocus()
   }
 
   @MainThread
-  fun onFrameProcessorUpdated() {
+  override fun onFrameProcessorUpdated() {
     if (!_closed) _sampler?.onProcessorUpdated()
   }
 
@@ -313,6 +325,53 @@ internal class CameraSession(
   }
 }
 
+private fun cameraSelectionException(cameraId: String?): CameraPreviewException {
+  return if (cameraId == null) {
+    CameraPreviewException(
+      reason = CameraPreviewException.Reason.NO_AVAILABLE_CAMERA,
+      message = "No camera is available.",
+    )
+  } else {
+    CameraPreviewException(
+      reason = CameraPreviewException.Reason.CAMERA_NOT_FOUND,
+      message = "Camera ID '$cameraId' is not available.",
+    )
+  }
+}
+
+private fun cameraOpenException(cameraId: String, cause: Exception): CameraPreviewException {
+  return CameraPreviewException(
+    reason = CameraPreviewException.Reason.CAMERA_OPEN_FAILED,
+    message = "Failed to open or configure camera ID '$cameraId'.",
+    cause = cause,
+  )
+}
+
+/** 相机打开后发生的错误视为运行错误，其余视为打开失败 */
+private fun cameraStateException(type: CameraState.Type, error: CameraState.StateError): CameraPreviewException {
+  val isRuntimeError = type == CameraState.Type.OPEN || type == CameraState.Type.CLOSING
+  return CameraPreviewException(
+    reason = if (isRuntimeError) {
+      CameraPreviewException.Reason.CAMERA_RUNTIME_ERROR
+    } else {
+      CameraPreviewException.Reason.CAMERA_OPEN_FAILED
+    },
+    message = "The camera reported error code ${error.code} in state $type.",
+    cameraErrorCode = error.code,
+    cause = error.cause,
+  )
+}
+
+private fun List<CameraInfo>.findCamera(cameraId: String?): Pair<CameraInfo, String>? {
+  for (info in this) {
+    val id = info.cameraIdOrNull() ?: continue
+    if (cameraId == null || id == cameraId) {
+      return info to id
+    }
+  }
+  return null
+}
+
 internal fun resolutionSelector(aspectRatio: Int, maxSize: Size?): ResolutionSelector {
   return ResolutionSelector.Builder()
     .setAspectRatioStrategy(AspectRatioStrategy(aspectRatio, AspectRatioStrategy.FALLBACK_RULE_AUTO))
@@ -344,16 +403,6 @@ private fun Size.fitsWithin(maxSize: Size): Boolean {
   val maxLongSide = maxOf(maxSize.width, maxSize.height)
   val maxShortSide = minOf(maxSize.width, maxSize.height)
   return maxOf(width, height) <= maxLongSide && minOf(width, height) <= maxShortSide
-}
-
-private fun List<CameraInfo>.findCamera(cameraId: String?): Pair<CameraInfo, String>? {
-  for (info in this) {
-    val id = info.cameraIdOrNull() ?: continue
-    if (cameraId == null || id == cameraId) {
-      return info to id
-    }
-  }
-  return null
 }
 
 private fun ResolutionInfo.cropSize(): IntSize {

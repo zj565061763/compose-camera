@@ -58,7 +58,6 @@ internal class RawFrameAnalyzer(
   // 仅在分析单线程读写；原始帧数据只在同步回调期间有效，因此安全复用
   private var _nv21Buffer: ByteArray? = null
   private var _enqueuedTransform: FrameTransformSnapshot? = null
-  private var _hasEnqueuedTransform = false
 
   /** 包装分析执行器，在任务入队时记录会话快照，防止排队旧帧在恢复后取得新会话令牌 */
   fun executor(delegate: Executor): Executor {
@@ -66,12 +65,10 @@ internal class RawFrameAnalyzer(
       val enqueued = currentFrameTransform()
       delegate.execute {
         _enqueuedTransform = enqueued
-        _hasEnqueuedTransform = true
         try {
           command.run()
         } finally {
           _enqueuedTransform = null
-          _hasEnqueuedTransform = false
         }
       }
     }
@@ -83,8 +80,8 @@ internal class RawFrameAnalyzer(
       try {
         if (frameProcessor() !is FrameProcessor.Preview) return
         val before = currentFrameTransform()
-        val enqueued = if (_hasEnqueuedTransform) _enqueuedTransform else before
-        if (enqueued == null || enqueued.session !== before.session) return
+        val enqueued = _enqueuedTransform ?: before
+        if (enqueued.session !== before.session) return
         val data = image.toNv21(_nv21Buffer)?.also { _nv21Buffer = it } ?: return
         if (_closed) return
         val after = currentFrameTransform()

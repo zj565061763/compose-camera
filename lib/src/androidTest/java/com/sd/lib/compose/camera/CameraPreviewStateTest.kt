@@ -333,28 +333,41 @@ class CameraPreviewStateTest {
   @UiThreadTest
   fun reset_clearsStateActionsAndRetryGeneration() {
     val state = CameraPreviewState()
+    var screenshotRequested = false
     var focusRequested = false
+    var processorUpdateNotified = false
     state.startSession(session(contentSize = IntSize(100, 100)))
     state.reportSessionFailure(IllegalStateException())
     state.attachSessionController(
       object : CameraSessionController {
+        override fun takeScreenshot(mirrorMode: CameraMirrorMode): Bitmap? {
+          screenshotRequested = true
+          return null
+        }
+
         override fun requestFocus() {
           focusRequested = true
         }
+
+        override fun onFrameProcessorUpdated() {
+          processorUpdateNotified = true
+        }
       },
     )
-    state.attachTakeScreenshotAction { null }
     state.retry()
 
     state.reset()
     state.requestFocus()
+    state.notifyFrameProcessorUpdated()
 
+    assertThat(state.takeScreenshot()).isNull()
+    assertThat(screenshotRequested).isFalse()
     assertThat(focusRequested).isFalse()
+    assertThat(processorUpdateNotified).isFalse()
     assertThat(state.retryGeneration).isEqualTo(0)
     assertThat(state.failure.value).isNull()
     assertThat(state.displayedSession.value).isNull()
     assertThat(state.previewResolution.value).isEqualTo(IntSize.Zero)
-    assertThat(state.takeScreenshot()).isNull()
   }
 
   @Test
