@@ -37,12 +37,19 @@ class CameraFocusControllerTest {
     controller.onSessionStarted()
     assertThat(operations.triggerCount).isEqualTo(1)
 
+    // 会话已处于活动状态时重复启动保持幂等
+    controller.onSessionStarted()
+    assertThat(operations.triggerCount).isEqualTo(1)
+
     state.requestFocus()
     assertThat(operations.triggerCount).isEqualTo(2)
 
     controller.onSessionStopped()
     state.requestFocus()
     assertThat(operations.triggerCount).isEqualTo(2)
+
+    controller.onSessionStarted()
+    assertThat(operations.triggerCount).isEqualTo(3)
     assertThat(errors).isEmpty()
   }
 

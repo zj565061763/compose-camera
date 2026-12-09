@@ -105,7 +105,7 @@ fun CameraPreview(
       settledRetryGeneration = retryGeneration
       pendingRetry = null
     }
-    state.updatePreviewLayout(previewSize, contentScale, targetMirrored)
+    state.updatePreviewLayout(previewSize, contentScale, mirrorMode)
     sessionHolder.session?.onFrameProcessorUpdated()
   }
 
@@ -214,7 +214,7 @@ fun CameraPreview(
       .onSizeChanged { size ->
         previewSize = size
         // 在当次布局同步更新坐标快照，不等下一次重组
-        state.updatePreviewLayout(size, contentScale, targetMirrored)
+        state.updatePreviewLayout(size, contentScale, mirrorMode)
       },
   ) {
     AndroidView(

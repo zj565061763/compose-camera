@@ -247,7 +247,7 @@ class CameraFramePipelineTest {
       rawFrame = null,
     )
     runOnMainSync {
-      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, isMirrored = false)
+      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
       state.startSession(oldSession)
     }
     val oldToken = CameraFrameTransformToken(state.currentTransformIdentity())
@@ -315,7 +315,7 @@ class CameraFramePipelineTest {
       rawFrame = null,
     )
     runOnMainSync {
-      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, isMirrored = false)
+      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
       state.startSession(session1)
     }
     val conversionEntered = CountDownLatch(1)
@@ -397,7 +397,7 @@ class CameraFramePipelineTest {
       rawFrame = null,
     )
     runOnMainSync {
-      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, isMirrored = false)
+      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.OFF)
       state.startSession(session1)
     }
     val activeSessionRef = AtomicReference<PreviewSession?>(session1)

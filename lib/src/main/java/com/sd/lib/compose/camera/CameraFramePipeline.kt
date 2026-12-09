@@ -136,6 +136,11 @@ internal class PreviewFrameSampler(
   private var _scheduledIntervalMillis = 0L
   private var _lastTickUptimeMillis = 0L
 
+  val isRunning: Boolean
+    get() {
+      return _running
+    }
+
   @MainThread
   fun start() {
     if (_closed || _running) return

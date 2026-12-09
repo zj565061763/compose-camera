@@ -35,7 +35,7 @@ internal class CameraFocusController(
 
   @MainThread
   fun onSessionStarted() {
-    if (_closed) return
+    if (_closed || _isSessionActive) return
     _isSessionActive = true
     if (operations.isAutoFocusOnly) requestFocus()
   }

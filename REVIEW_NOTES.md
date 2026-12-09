@@ -1,6 +1,6 @@
 # Camera Library Review Notes
 
-本文记录截至 2026-11-15 已确认的行为不变量、回归测试映射和验证清单，是 `lib` 行为约束的唯一权威记录。
+本文记录截至 2026-12-09 已确认的行为不变量、回归测试映射和验证清单，是 `lib` 行为约束的唯一权威记录。
 
 - 修改 `lib` 前必须完整阅读本文件，避免重新引入生命周期、坐标、帧缓冲区和资源释放问题。
 - 修改行为时同步更新本文件和对应测试。
@@ -145,6 +145,7 @@
 
 - `CameraPreviewState` 以不可变快照和 `AtomicReference` 跨线程发布变换，分析线程无锁读取，只在主线程整体替换。
 - 原始帧变换链为 `raw frame -> crop rect -> rotation -> ContentScale -> target mirror`。
+- 目标镜像由当前活动会话的平台镜像与 `CameraMirrorMode` 直接派生，首帧上屏当刻即发布新会话对应的镜像变换，不依赖下一帧重组纠正。
 - 会话、有效布局尺寸、`contentScale` 或目标镜像变化必须使旧 transform token 失效。
 - 布局为零、裁剪区域无效或无法生成 geometry 时不得发布 transform identity，`isFrameTransformCurrent()` 必须返回 `false`。
 - 异步分析结果写回 UI 前必须使用 `CameraPreviewState.isFrameTransformCurrent()` 校验 token。
@@ -181,7 +182,7 @@
 - `onError` 接收设备枚举、选择、打开、配置、运行、帧回调、对焦和截图异常。
 - 设备枚举、相机选择、`ProcessCameraProvider` 初始化、绑定和 CameraX 相机状态错误必须同时写入 `CameraPreviewState.failure`。
 - 同时存在时，`failure` 优先返回会话故障，其次返回设备枚举故障。
-- 会话故障在新会话首帧上屏或调用 `retry()` 后清除。
+- 会话故障在新会话首帧上屏、已上屏会话自动重连回到无错误的 `OPEN` 状态或调用 `retry()` 后清除；已上屏会话在非 `OPEN` 重连期间暂停采样与单次对焦，恢复 `OPEN` 后继续。
 - 设备枚举故障在枚举成功或调用 `retry()` 后清除，新会话首帧不清除它。
 - 对焦、帧处理和截图异常不得写入 `failure`，只通过 `onError` 作为诊断事件报告。
 - `CameraPreviewException` 区分无设备、目标不存在、打开或配置失败以及运行错误。
@@ -195,12 +196,12 @@
 
 | 测试类 | 覆盖范围 |
 |---|---|
-| `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像、token 失效、会话替换、故障优先级、截图渲染、宽高比选择、分析分辨率上限过滤 |
+| `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、故障优先级与自动重连清理、首帧前相机状态错误去重与保留、截图渲染、宽高比选择、分析分辨率上限过滤 |
 | `Nv21Test` | YUV_420_888 行列步长转换、NV21 尺寸校验、`toBitmap()` |
 | `CameraDevicesStateTest` | 设备发布、同一异常连续失败、过期与关闭后的结果 |
-| `CameraFocusControllerTest` | 单次自动对焦首帧触发、显式对焦请求、连续对焦忽略、同步与异步对焦异常转发、取消与关闭后错误过滤 |
+| `CameraFocusControllerTest` | 单次自动对焦首帧触发与重复启动幂等、停启恢复触发、显式对焦请求、连续对焦忽略、同步与异步对焦异常转发、取消与关闭后错误过滤 |
 | `CameraFramePipelineTest` | 原始帧转换期关闭、会话切换与排队期间停止恢复的丢弃及跨会话 token 隔离、采样背压丢帧、停止或停启后跳过排队帧、Bitmap 回收、间隔动态缩短重排、执行器关闭时拒绝任务与资源回收、线程中断隔离 |
-| `CameraPreviewIntegrationTest` | 真实相机下的 NV21 帧与旋转、采样帧、截图镜像、`Fit` 留边布局、平台设备顺序、cameraId 选择与错误、retry 刷新协调与连续重试、布局与镜像变化不重建会话、帧处理模式变化重建会话、Lifecycle 停止与恢复及排队旧帧隔离、退出组合后关闭分析线程 |
+| `CameraPreviewIntegrationTest` | 真实相机下的 NV21 帧与旋转、采样帧、截图镜像、`Fit` 留边布局、平台设备顺序、cameraId 选择与错误、retry 刷新协调与连续重试、运行期抢占重连的采样暂停恢复与故障自动清除、布局与镜像变化不重建会话、帧处理模式变化重建会话、Lifecycle 停止与恢复及排队旧帧隔离、退出组合后关闭分析线程 |
 | `CameraManifestTest` | 合并后的相机硬件特性仍为可选 |
 
 - 仪器测试 APK 的 targetSdk 与 compileSdk 保持一致，避免只覆盖旧版兼容行为。

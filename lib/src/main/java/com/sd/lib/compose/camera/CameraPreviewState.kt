@@ -142,8 +142,8 @@ class CameraPreviewState internal constructor() {
   }
 
   @MainThread
-  internal fun updatePreviewLayout(previewSize: IntSize, contentScale: ContentScale, isMirrored: Boolean) {
-    publish { it.copy(previewSize = previewSize, contentScale = contentScale, isMirrored = isMirrored) }
+  internal fun updatePreviewLayout(previewSize: IntSize, contentScale: ContentScale, mirrorMode: CameraMirrorMode) {
+    publish { it.copy(previewSize = previewSize, contentScale = contentScale, mirrorMode = mirrorMode) }
   }
 
   /** 预览首帧已经上屏，开始发布坐标变换 */
@@ -166,6 +166,13 @@ class CameraPreviewState internal constructor() {
   @MainThread
   internal fun reportSessionFailure(error: Throwable) {
     _sessionFailure = error
+    updateFailure()
+  }
+
+  @MainThread
+  internal fun clearSessionFailure() {
+    if (_sessionFailure == null) return
+    _sessionFailure = null
     updateFailure()
   }
 
@@ -232,17 +239,20 @@ class CameraPreviewState internal constructor() {
     _failure.value = _sessionFailure ?: _devicesFailure
   }
 
-  /** 会话、布局、缩放或镜像任一变化都会轮换 transform identity，使旧 token 失效 */
+  /** 会话、布局、缩放或目标镜像任一变化都会轮换 transform identity，使旧 token 失效 */
   private fun publish(update: (PreviewSnapshot) -> PreviewSnapshot) {
     val current = _snapshot.get()
     val next = update(current)
     val geometry = next.session?.let { session ->
       calculatePreviewGeometry(session.contentSize, next.previewSize, next.contentScale)
     }
+    val isMirrored = next.session?.let { session ->
+      next.mirrorMode.isMirrored(session.isPreviewMirrored)
+    } ?: false
     val isChanged = next.session !== current.session ||
       geometry != current.geometry ||
       next.contentScale != current.contentScale ||
-      next.isMirrored != current.isMirrored
+      isMirrored != current.isMirrored
     val hasValidRawFrame = next.session?.rawFrame?.let { raw ->
       raw.bufferSize.width > 0 && raw.bufferSize.height > 0 &&
         raw.cropRect.width > 0 && raw.cropRect.height > 0
@@ -252,7 +262,7 @@ class CameraPreviewState internal constructor() {
       isChanged -> CameraFrameTransformIdentity()
       else -> current.transformIdentity
     }
-    _snapshot.set(next.copy(geometry = geometry, transformIdentity = transformIdentity))
+    _snapshot.set(next.copy(isMirrored = isMirrored, geometry = geometry, transformIdentity = transformIdentity))
   }
 }
 
@@ -266,6 +276,7 @@ private data class PreviewSnapshot(
   val transformIdentity: CameraFrameTransformIdentity? = null,
   val previewSize: IntSize = IntSize.Zero,
   val contentScale: ContentScale = ContentScale.Crop,
+  val mirrorMode: CameraMirrorMode = CameraMirrorMode.AUTO,
   val isMirrored: Boolean = false,
   val geometry: PreviewGeometry? = null,
 )

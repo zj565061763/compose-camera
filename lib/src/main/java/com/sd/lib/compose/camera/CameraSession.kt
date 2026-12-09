@@ -71,6 +71,11 @@ internal class CameraSession(
   private var _hasSeenIdleStream = false
   private var _reportedError: CameraState.StateError? = null
 
+  val isSamplerRunning: Boolean
+    get() {
+      return _sampler?.isRunning == true
+    }
+
   @MainThread
   fun start() {
     val future = ProcessCameraProvider.getInstance(context)
@@ -283,13 +288,23 @@ internal class CameraSession(
     attachRawAnalyzerIfNeeded()
   }
 
-  private fun onCameraStateChanged(cameraState: CameraState) {
+  fun onCameraStateChanged(cameraState: CameraState) {
     if (_closed) return
     val error = cameraState.error
     if (error != null && error != _reportedError) {
       fail(cameraStateException(cameraState.type, error))
     }
     _reportedError = error
+    if (_activeSession != null) {
+      if (cameraState.type == CameraState.Type.OPEN && error == null) {
+        state.clearSessionFailure()
+        _focusController?.onSessionStarted()
+        _sampler?.start()
+      } else if (cameraState.type != CameraState.Type.OPEN) {
+        _focusController?.onSessionStopped()
+        _sampler?.stop()
+      }
+    }
   }
 
   private fun fail(error: Throwable) {

@@ -11,6 +11,7 @@ import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import androidx.camera.core.CameraInfo
+import androidx.camera.core.CameraState
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.size
@@ -20,9 +21,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -536,6 +539,93 @@ class CameraPreviewIntegrationTest {
     } finally {
       releaseFirstFrame.countDown()
       _composeRule.runOnIdle { lifecycleOwner.destroy() }
+    }
+  }
+
+  @Test
+  fun cameraStateReconnect_pausesSamplingClearsFailureAndResumesOnOpen() {
+    assumeCameraAvailable()
+    val state = CameraPreviewState()
+    val errors = CopyOnWriteArrayList<Throwable>()
+    val executor = CameraAnalysisExecutor()
+    val firstSampled = CountDownLatch(1)
+    val awaitingResumedSample = AtomicBoolean(false)
+    val resumedSampled = CountDownLatch(1)
+    var session: CameraSession? = null
+    var previewViewRef: PreviewView? = null
+
+    _composeRule.setContent {
+      AndroidView(
+        factory = { viewContext ->
+          PreviewView(viewContext).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+          }.also { previewViewRef = it }
+        },
+        modifier = Modifier
+          .size(240.dp)
+          .onSizeChanged { previewSize ->
+            val previewView = previewViewRef
+            if (session == null && previewView != null && previewSize.width > 0 && previewSize.height > 0) {
+              state.updatePreviewLayout(previewSize, ContentScale.Crop, CameraMirrorMode.AUTO)
+              session = CameraSession(
+                context = previewView.context,
+                lifecycleOwner = _composeRule.activity,
+                previewView = previewView,
+                state = state,
+                config = CameraSessionConfig(
+                  cameraId = null,
+                  displayRotation = Surface.ROTATION_0,
+                  frameMode = FrameProcessorMode.PreviewSampled,
+                  previewViewSize = previewSize,
+                ),
+                frameProcessor = {
+                  FrameProcessor.PreviewSampled(intervalMillis = 30L) {
+                    firstSampled.countDown()
+                    if (awaitingResumedSample.get()) {
+                      resumedSampled.countDown()
+                    }
+                  }
+                },
+                analysisExecutor = executor,
+                onFailure = state::reportSessionFailure,
+                onError = errors::add,
+              ).also { it.start() }
+            }
+          },
+      )
+    }
+
+    try {
+      assertThat(firstSampled.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue()
+      val activeSession = checkNotNull(session)
+
+      _composeRule.runOnIdle {
+        assertThat(activeSession.isSamplerRunning).isTrue()
+        val inUseError = CameraState.StateError.create(CameraState.ERROR_CAMERA_IN_USE)
+        activeSession.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING, inUseError))
+        val failure = state.failure.value as CameraPreviewException
+        assertThat(failure.reason).isEqualTo(CameraPreviewException.Reason.CAMERA_OPEN_FAILED)
+        assertThat(failure.cameraErrorCode).isEqualTo(CameraState.ERROR_CAMERA_IN_USE)
+        assertThat(activeSession.isSamplerRunning).isFalse()
+
+        // 等待重连期间进入无错误对象的 PENDING_OPEN，故障应继续保留且采样保持暂停
+        activeSession.onCameraStateChanged(CameraState.create(CameraState.Type.PENDING_OPEN))
+        assertThat(state.failure.value).isSameInstanceAs(failure)
+        assertThat(activeSession.isSamplerRunning).isFalse()
+
+        // 自动重连回到无错误的 OPEN 状态后，清除故障并恢复采样
+        awaitingResumedSample.set(true)
+        activeSession.onCameraStateChanged(CameraState.create(CameraState.Type.OPEN))
+        assertThat(state.failure.value).isNull()
+        assertThat(activeSession.isSamplerRunning).isTrue()
+      }
+
+      assertThat(resumedSampled.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue()
+      assertThat(errors).hasSize(1)
+    } finally {
+      _composeRule.runOnIdle { session?.close() }
+      executor.close()
     }
   }
 
