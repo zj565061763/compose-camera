@@ -19,7 +19,7 @@
 | 项目 | 版本 |
 |---|---|
 | Gradle Wrapper | 8.11.1 |
-| JDK | 17 |
+| JDK | 21 |
 | Android Gradle Plugin | 8.7.3 |
 | Kotlin | 1.9.25 |
 | CameraX | 1.5.3 |
