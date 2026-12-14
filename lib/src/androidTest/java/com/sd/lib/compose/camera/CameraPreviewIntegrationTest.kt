@@ -60,8 +60,12 @@ class CameraPreviewIntegrationTest {
 
   @Test
   fun previewFrame_publishesNv21FrameWithRotationAndTransform() {
-    val cameraInfo = cameraInfos().firstOrNull()
-    assumeTrue(cameraInfo != null)
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val selectedCamera = ProcessCameraProvider.getInstance(context)
+      .get(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+      .findCamera(context, cameraId = null)
+    assumeTrue(selectedCamera != null)
+    val (selectedCameraInfo, selectedCameraId) = checkNotNull(selectedCamera)
     val state = CameraPreviewState()
     val result = AtomicReference<FrameResult?>()
     val frameReceived = CountDownLatch(1)
@@ -98,21 +102,15 @@ class CameraPreviewIntegrationTest {
     assertThat(frame.size.width % 2).isEqualTo(0)
     assertThat(frame.size.height % 2).isEqualTo(0)
     assertThat(frame.dataSize).isEqualTo(frame.size.width * frame.size.height * 3 / 2)
-    assertThat(frame.rotationDegrees).isEqualTo(checkNotNull(cameraInfo).getSensorRotationDegrees(Surface.ROTATION_0))
+    assertThat(frame.rotationDegrees).isEqualTo(selectedCameraInfo.getSensorRotationDegrees(Surface.ROTATION_0))
     assertThat(frame.bitmapSize).isEqualTo(frame.size)
     assertThat(frame.threadName).isEqualTo(CAMERA_ANALYSIS_THREAD_NAME)
-    val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val selectedCameraInfo = ProcessCameraProvider.getInstance(context)
-      .get(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-      .platformOrderedCameraInfos(context)
-      .firstOrNull()
-    val supportedYuvSizes = selectedCameraInfo?.cameraIdOrNull()?.let { id ->
-      val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-      manager.getCameraCharacteristics(id)
-        .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        ?.getOutputSizes(ImageFormat.YUV_420_888)
-        ?.toList()
-    }.orEmpty()
+    val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val supportedYuvSizes = manager.getCameraCharacteristics(selectedCameraId)
+      .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+      ?.getOutputSizes(ImageFormat.YUV_420_888)
+      ?.toList()
+      .orEmpty()
     if (supportedYuvSizes.any { maxOf(it.width, it.height) <= 1280 && minOf(it.width, it.height) <= 960 }) {
       assertThat(maxOf(frame.size.width, frame.size.height)).isAtMost(1280)
       assertThat(minOf(frame.size.width, frame.size.height)).isAtMost(960)
