@@ -38,6 +38,7 @@ class CameraPreviewState internal constructor() {
   // 分析线程无锁读取，只在主线程整体替换
   private val _snapshot = AtomicReference(PreviewSnapshot())
   private val _previewResolution = mutableStateOf(IntSize.Zero)
+  private val _focusState = mutableStateOf(CameraFocusState.Inactive)
   private val _failure = mutableStateOf<Throwable?>(null)
   private val _displayedSession = mutableStateOf<PreviewSession?>(null)
   private val _retryGeneration = mutableIntStateOf(0)
@@ -52,6 +53,9 @@ class CameraPreviewState internal constructor() {
 
   /** 当前会话的帧分辨率（启用原始帧处理时为原始帧分辨率，否则为预览流分辨率），会话未运行时为 [IntSize.Zero] */
   val previewResolution: State<IntSize> = _previewResolution
+
+  /** 当前会话的自动对焦状态，不支持自动对焦或会话未运行时为 [CameraFocusState.Inactive] */
+  val focusState: State<CameraFocusState> = _focusState
 
   /** 需要重新枚举设备或重建相机会话的当前故障，其他普通异常只通过 [CameraPreview] 的 `onError` 报告 */
   val failure: State<Throwable?> = _failure
@@ -138,7 +142,19 @@ class CameraPreviewState internal constructor() {
     return FrameTransformSnapshot(
       session = session,
       transformIdentity = if (session != null) snapshot.transformIdentity else null,
+      focusState = if (session != null) snapshot.focusState else CameraFocusState.Inactive,
     )
+  }
+
+  /** 更新当前活动会话的对焦状态，不轮换 transform identity */
+  @MainThread
+  internal fun updateFocusState(session: PreviewSession, focusState: CameraFocusState) {
+    val current = _snapshot.get()
+    if (current.session !== session) return
+    if (current.focusState != focusState) {
+      _snapshot.set(current.copy(focusState = focusState))
+    }
+    _focusState.value = focusState
   }
 
   @MainThread
@@ -149,9 +165,10 @@ class CameraPreviewState internal constructor() {
   /** 预览首帧已经上屏，开始发布坐标变换 */
   @MainThread
   internal fun startSession(session: PreviewSession) {
-    publish { it.copy(session = session) }
+    publish { it.copy(session = session, focusState = CameraFocusState.Inactive) }
     _displayedSession.value = session
     _previewResolution.value = session.resolution
+    _focusState.value = CameraFocusState.Inactive
     _sessionFailure = null
     updateFailure()
   }
@@ -159,8 +176,9 @@ class CameraPreviewState internal constructor() {
   @MainThread
   internal fun clearSession(session: PreviewSession) {
     if (_snapshot.get().session !== session) return
-    publish { it.copy(session = null) }
+    publish { it.copy(session = null, focusState = CameraFocusState.Inactive) }
     _previewResolution.value = IntSize.Zero
+    _focusState.value = CameraFocusState.Inactive
   }
 
   @MainThread
@@ -198,6 +216,7 @@ class CameraPreviewState internal constructor() {
       data = bitmap,
       rotationDegrees = 0,
       transformIdentity = transformIdentity,
+      focusState = snapshot.focusState,
     )
   }
 
@@ -237,6 +256,7 @@ class CameraPreviewState internal constructor() {
     _snapshot.set(PreviewSnapshot())
     _displayedSession.value = null
     _previewResolution.value = IntSize.Zero
+    _focusState.value = CameraFocusState.Inactive
     _sessionFailure = null
     _devicesFailure = null
     updateFailure()
@@ -294,10 +314,12 @@ class CameraPreviewState internal constructor() {
 internal class FrameTransformSnapshot(
   val session: PreviewSession?,
   val transformIdentity: CameraFrameTransformIdentity?,
+  val focusState: CameraFocusState = CameraFocusState.Inactive,
 )
 
 private data class PreviewSnapshot(
   val session: PreviewSession? = null,
+  val focusState: CameraFocusState = CameraFocusState.Inactive,
   val transformIdentity: CameraFrameTransformIdentity? = null,
   val previewSize: IntSize = IntSize.Zero,
   val contentScale: ContentScale = ContentScale.Crop,

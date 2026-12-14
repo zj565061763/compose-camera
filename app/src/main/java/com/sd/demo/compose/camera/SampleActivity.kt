@@ -115,6 +115,7 @@ private fun CameraContent(
   var screenshot by remember { mutableStateOf<Bitmap?>(null) }
 
   val previewResolution = state.previewResolution.value
+  val focusState by state.focusState
   val previewFailure by state.failure
 
   DisposableEffect(screenshot) {
@@ -171,7 +172,7 @@ private fun CameraContent(
     }
 
     devices.firstOrNull { it.cameraId == selectedCameraId }?.also { camera ->
-      Text(text = "cameraId=${camera.cameraId}, lens=${camera.lens ?: "UNKNOWN"}")
+      Text(text = "cameraId=${camera.cameraId}, lens=${camera.lens ?: "UNKNOWN"}, focus=$focusState")
     }
 
     Button(

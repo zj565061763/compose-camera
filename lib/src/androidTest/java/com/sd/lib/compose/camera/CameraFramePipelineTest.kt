@@ -529,6 +529,76 @@ class CameraFramePipelineTest {
     assertThat(capturedBitmaps.all { it.isRecycled }).isTrue()
   }
 
+  @Test
+  fun rawAnalyzer_capturesEnqueuedFocusState() {
+    val state = CameraPreviewState()
+    val activeSession = PreviewSession(
+      contentSize = IntSize(100, 100),
+      isPreviewMirrored = false,
+      resolution = IntSize(2, 2),
+      rawFrame = null,
+    )
+    runOnMainSync {
+      state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
+      state.startSession(activeSession)
+      state.updateFocusState(activeSession, CameraFocusState.Scanning)
+    }
+
+    val blockerEntered = CountDownLatch(1)
+    val releaseBlocker = CountDownLatch(1)
+    val deliveredFocusStates = CopyOnWriteArrayList<CameraFocusState>()
+    val allDelivered = CountDownLatch(2)
+    val errors = CopyOnWriteArrayList<Throwable>()
+    val analyzer = RawFrameAnalyzer(
+      frameProcessor = {
+        FrameProcessor.Preview { frame ->
+          deliveredFocusStates.add(frame.focusState)
+          allDelivered.countDown()
+        }
+      },
+      currentFrameTransform = { state.currentFrameTransform(activeSession) },
+      onError = errors::add,
+    )
+    val executor = CameraAnalysisExecutor()
+    val analyzerExecutor = analyzer.executor(executor)
+
+    try {
+      assertThat(
+        executor.submit {
+          blockerEntered.countDown()
+          releaseBlocker.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        },
+      ).isTrue()
+      assertThat(blockerEntered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue()
+
+      // 第 1 帧在 Scanning 期间入队，排队期间变为 Focused 后仍保留入队时的 Scanning
+      analyzerExecutor.execute {
+        analyzer.analyze(FakeYuvImageProxy())
+      }
+      runOnMainSync {
+        state.updateFocusState(activeSession, CameraFocusState.Focused)
+      }
+      releaseBlocker.countDown()
+
+      // 第 2 帧在 Focused 期间入队
+      analyzerExecutor.execute {
+        analyzer.analyze(FakeYuvImageProxy())
+      }
+
+      assertThat(allDelivered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue()
+    } finally {
+      releaseBlocker.countDown()
+      analyzer.close()
+      executor.close()
+    }
+
+    assertThat(errors).isEmpty()
+    assertThat(deliveredFocusStates).containsExactly(
+      CameraFocusState.Scanning,
+      CameraFocusState.Focused,
+    ).inOrder()
+  }
+
   private companion object {
     const val TIMEOUT_SECONDS = 5L
   }

@@ -393,6 +393,46 @@ class CameraPreviewStateTest {
 
   @Test
   @UiThreadTest
+  fun focusState_tracksActiveSessionPreservesTransformTokenAndResetsOnClearOrReset() {
+    val state = CameraPreviewState()
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
+    val firstSession = session(contentSize = IntSize(100, 100))
+    val secondSession = session(contentSize = IntSize(100, 100))
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Inactive)
+
+    state.startSession(firstSession)
+    val token = CameraFrameTransformToken(state.currentTransformIdentity())
+    state.updateFocusState(firstSession, CameraFocusState.Scanning)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Scanning)
+    assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Scanning)
+    assertThat(state.isFrameTransformCurrent(token)).isTrue()
+
+    // 非当前会话的对焦更新不得覆盖当前会话状态，已更新的对焦状态在布局重发后仍保持不变
+    state.updateFocusState(secondSession, CameraFocusState.Focused)
+    state.updatePreviewLayout(IntSize(100, 100), ContentScale.Crop, CameraMirrorMode.Off)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Scanning)
+    assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Scanning)
+    assertThat(state.currentFrameTransform(secondSession).focusState).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isFrameTransformCurrent(token)).isTrue()
+
+    state.updateFocusState(firstSession, CameraFocusState.Unfocused)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Unfocused)
+    assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Unfocused)
+
+    state.clearSession(firstSession)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Inactive)
+
+    state.startSession(secondSession)
+    state.updateFocusState(secondSession, CameraFocusState.Focused)
+    state.reset()
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.currentFrameTransform(secondSession).focusState).isEqualTo(CameraFocusState.Inactive)
+  }
+
+  @Test
+  @UiThreadTest
   fun captureSampledFrame_returnsNullWithoutSessionAndTransfersMatchingBitmap() {
     val state = CameraPreviewState()
     state.updatePreviewLayout(IntSize(2, 2), ContentScale.Crop, CameraMirrorMode.Off)
@@ -400,14 +440,23 @@ class CameraPreviewStateTest {
     assertThat(state.captureSampledFrame { twoColorBitmap().also { captured = true } }).isNull()
     assertThat(captured).isFalse()
 
-    state.startSession(session(contentSize = IntSize(2, 2)))
+    val activeSession = session(contentSize = IntSize(2, 2))
+    state.startSession(activeSession)
+    state.updateFocusState(activeSession, CameraFocusState.Focused)
     val source = twoColorBitmap()
     val frame = checkNotNull(state.captureSampledFrame { source })
 
     assertThat(frame.data).isSameInstanceAs(source)
     assertThat(frame.rotationDegrees).isEqualTo(0)
+    assertThat(frame.focusState).isEqualTo(CameraFocusState.Focused)
     assertThat(state.isFrameTransformCurrent(frame.transformToken)).isTrue()
     source.recycle()
+
+    state.updateFocusState(activeSession, CameraFocusState.Scanning)
+    val scanningSource = twoColorBitmap()
+    val scanningFrame = checkNotNull(state.captureSampledFrame { scanningSource })
+    assertThat(scanningFrame.focusState).isEqualTo(CameraFocusState.Scanning)
+    scanningSource.recycle()
   }
 
   @Test

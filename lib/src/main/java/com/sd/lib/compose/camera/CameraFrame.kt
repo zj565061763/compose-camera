@@ -10,6 +10,9 @@ sealed interface CameraFrame {
   /** 把帧顺时针旋转到当前预览方向所需的角度 */
   val rotationDegrees: Int
 
+  /** 采集该帧时的摄像头自动对焦状态 */
+  val focusState: CameraFocusState
+
   /** 可在帧回调结束后保留，用于判断异步结果是否仍属于当前预览变换 */
   val transformToken: CameraFrameTransformToken
 
@@ -25,6 +28,7 @@ sealed interface CameraFrame {
     val height: Int,
     override val rotationDegrees: Int,
     internal val transformIdentity: CameraFrameTransformIdentity?,
+    override val focusState: CameraFocusState = CameraFocusState.Inactive,
   ) : CameraFrame {
     override val transformToken = CameraFrameTransformToken(transformIdentity)
 
@@ -49,6 +53,7 @@ sealed interface CameraFrame {
     val data: Bitmap,
     override val rotationDegrees: Int,
     internal val transformIdentity: CameraFrameTransformIdentity?,
+    override val focusState: CameraFocusState = CameraFocusState.Inactive,
   ) : CameraFrame {
     override val transformToken = CameraFrameTransformToken(transformIdentity)
 

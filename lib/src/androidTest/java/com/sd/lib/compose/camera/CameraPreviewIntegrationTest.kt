@@ -606,6 +606,7 @@ class CameraPreviewIntegrationTest {
         assertThat(streamFailure.reason).isEqualTo(CameraPreviewException.Reason.CameraRuntimeError)
         assertThat(streamFailure.cameraErrorCode).isEqualTo(CameraState.ERROR_STREAM_CONFIG)
         assertThat(activeSession.isSamplerRunning).isFalse()
+        assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
 
         val inUseError = CameraState.StateError.create(CameraState.ERROR_CAMERA_IN_USE)
         activeSession.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING, inUseError))
@@ -661,6 +662,7 @@ class CameraPreviewIntegrationTest {
     _composeRule.runOnIdle {
       assertThat(state.currentTransformIdentity()).isNull()
       assertThat(state.displayedSession.value).isNull()
+      assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
     }
     assertThat(error.get()).isNull()
   }

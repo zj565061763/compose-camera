@@ -93,6 +93,7 @@ internal class RawFrameAnalyzer(
           height = image.height,
           rotationDegrees = image.imageInfo.rotationDegrees,
           transformIdentity = before.transformIdentity,
+          focusState = enqueued.focusState,
         )
         processor.onFrame(frame)
       } catch (error: Exception) {

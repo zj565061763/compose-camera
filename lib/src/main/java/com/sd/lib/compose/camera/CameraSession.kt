@@ -33,7 +33,7 @@ internal data class CameraSessionConfig(
   val previewViewSize: IntSize,
 )
 
-/** 管理单次 CameraX 生命周期绑定，除帧回调外均在主线程执行，关闭后忽略迟到回调 */
+/** 管理单次 CameraX 生命周期绑定，除帧与捕获回调外均在主线程执行，关闭后忽略迟到回调 */
 internal class CameraSession(
   private val context: Context,
   private val lifecycleOwner: LifecycleOwner,
@@ -65,6 +65,12 @@ internal class CameraSession(
   private var _activeSession: PreviewSession? = null
   private var _hasSeenIdleStream = false
   private var _reportedError: CameraState.StateError? = null
+
+  private val _focusStateMonitor = CameraFocusStateMonitor(_mainExecutor) { focusState ->
+    _activeSession?.also { session ->
+      state.updateFocusState(session, focusState)
+    }
+  }
 
   val isSamplerRunning: Boolean
     get() {
@@ -107,6 +113,7 @@ internal class CameraSession(
     _closed = true
     _isLifecycleStarted = false
     stopActiveSession()
+    _focusStateMonitor.close()
     _focusController?.close()
     _sampler?.close()
     detachRawAnalyzer()
@@ -136,6 +143,7 @@ internal class CameraSession(
       preview = Preview.Builder()
         .setTargetRotation(rotation)
         .setResolutionSelector(resolutionSelector(aspectRatio, maxSize = null))
+        .setFocusStateCaptureCallback(_focusStateMonitor::onCaptureAfState)
         .build()
         .also { it.surfaceProvider = previewView.surfaceProvider }
 
@@ -170,6 +178,7 @@ internal class CameraSession(
 
       provider.bindToLifecycle(lifecycleOwner, cameraInfo.cameraSelector, useCases)
     } catch (error: Exception) {
+      _focusStateMonitor.close()
       sampler?.close()
       rawAnalyzer?.close()
       analysis?.clearAnalyzer()
@@ -238,11 +247,13 @@ internal class CameraSession(
   }
 
   private fun resumeSessionWork() {
+    _focusStateMonitor.onSessionStarted()
     _focusController?.onSessionStarted()
     _sampler?.start()
   }
 
   private fun pauseSessionWork() {
+    _focusStateMonitor.onSessionStopped()
     _focusController?.onSessionStopped()
     _sampler?.stop()
   }

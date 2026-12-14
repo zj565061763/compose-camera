@@ -22,7 +22,8 @@
 | API | 职责 |
 |---|---|
 | `CameraPreview` | 入口 Composable，接收 `state`、`devicesState`、`cameraId`、`CameraMirrorMode`、`ContentScale`、`displayRotation`、`onError` 和 `frameProcessor` |
-| `CameraPreviewState` | 单个预览独占的状态，提供 `previewResolution`、`failure`、`takeScreenshot()`、`requestFocus()`、`retry()` 和帧坐标变换 |
+| `CameraPreviewState` | 单个预览独占的状态，提供 `previewResolution`、`focusState`、`failure`、`takeScreenshot()`、`requestFocus()`、`retry()` 和帧坐标变换 |
+| `CameraFocusState` | 自动对焦状态：`Inactive`、`Scanning`、`Focused`、`Unfocused` |
 | `CameraDevicesState` | 最近一次枚举的设备列表、加载或错误状态和 `refresh()`，可由设备选择 UI 与多个预览共享 |
 | `FrameProcessor` | `None`（默认）、`Preview`（原始 NV21 帧）、`PreviewSampled`（按间隔截取预览区域） |
 | `CameraFrameTransformToken` | 可跨回调保留的轻量令牌，用于校验异步结果是否仍属于当前变换 |
@@ -40,12 +41,14 @@
 
 - 启用 `FrameProcessor.Preview` 时，`previewResolution` 是原始帧分辨率；否则是预览流分辨率。
 - `previewResolution` 在会话首帧上屏时发布，会话停止后为 `IntSize.Zero`。
+- `focusState` 在活动会话无错误运行期间反映实时自动对焦状态，不支持自动对焦、会话首帧上屏前、相机错误暂停或会话停止后为 `CameraFocusState.Inactive`。
 - `failure` 只保存需要重新枚举设备或重建相机会话的当前故障。
 - 其他普通异常只通过 `CameraPreview.onError` 报告。
 
 ### 帧数据
 
 - `Preview` 输出 NV21 原始帧，`PreviewSampled` 按间隔输出预览区域截图。
+- `CameraFrame.focusState` 记录采集该帧（原始帧入队或采样帧截图）时的自动对焦状态。
 - `CameraFrame.Preview.data` 和 `CameraFrame.PreviewSampled.data` 只保证在同步回调期间有效。
 - 允许跨回调保留的是数据副本、独立 `Bitmap` 或 `CameraFrameTransformToken`。
 - `CameraFrame.Preview` 只在 NV21 数据和宽高有效时创建。
@@ -72,11 +75,12 @@
 | 模块文件 | 职责 |
 |---|---|
 | `CameraPreview.kt` | Compose 布局、显示旋转监听与错误派发 |
-| `CameraPreviewState.kt` | 预览状态快照、`CameraSessionController` 控制挂载、retry 设备刷新协调与故障合并 |
+| `CameraPreviewState.kt` | 预览状态与对焦状态快照、`CameraSessionController` 控制挂载、retry 设备刷新协调与故障合并 |
 | `PreviewTransform.kt` | 预览布局修饰符、预览几何、宽高比选择、原始帧到预览矩阵与截图绘制 |
 | `Nv21.kt` | `YUV_420_888` 转 NV21、尺寸边界校验与 NV21 转 JPEG |
 | `CameraDeviceInfo.kt` / `CameraDevicesState.kt` / `CameraDevicesLoader.kt` | 设备模型、设备状态、平台顺序匹配与带版本号去重的异步设备枚举 |
 | `CameraSession.kt` / `ListenableFutures.kt` | 单次 CameraX 生命周期绑定、流状态首帧门控、截图、相机状态错误转发与 `ListenableFuture` 回调解包 |
+| `CameraFocusState.kt` / `CameraFocusStateMonitor.kt` | 公开对焦状态枚举、Camera2 `CONTROL_AF_STATE` 监听去重与扫描超时兜底 |
 | `CameraFocusController.kt` | 自动对焦能力检测、单次自动对焦首帧触发与显式中心对焦请求 |
 | `CameraFramePipeline.kt` | 分析单线程执行器、原始帧分析器与动态间隔采样器 |
 
@@ -98,7 +102,7 @@
 ## Compose 外壳与相机会话
 
 - `CameraPreview` 负责 Compose 尺寸、显示旋转、设备快照、错误订阅和 retry generation。
-- `CameraSession` 表示一次 CameraX 绑定，除帧回调外全部在主线程执行，关闭后忽略所有迟到回调。
+- `CameraSession` 表示一次 CameraX 绑定，除帧回调与 `CaptureCallback` 外全部在主线程执行，关闭后忽略所有迟到回调。
 - 只有获得非零 Compose 布局宽高、设备首次枚举完成且没有待完成的 retry 刷新时，才创建 `CameraSession`。
 - 零尺寸是正常的隐藏或布局过渡，不报告错误。
 - 会话通过 `bindToLifecycle` 交给 CameraX 管理，Lifecycle 进入 `STARTED` 时打开相机，进入 `STOPPED` 时关闭。
@@ -116,7 +120,7 @@
 - 以 `PreviewView.previewStreamState` 变为 `STREAMING` 作为会话首帧上屏。
 - 重新绑定时 `previewStreamState` 可能仍保留上一个会话的 `STREAMING`，新会话必须先观察到非 `STREAMING` 状态，之后的 `STREAMING` 才算首帧。
 - 首帧上屏前不得发布可用的 transform identity，首帧前创建的 token 在首帧后也保持无效。
-- 首帧上屏时才读取 `ResolutionInfo`，发布会话布局、`previewResolution` 并清除会话故障。
+- 首帧上屏时才读取 `ResolutionInfo`，发布会话布局、`previewResolution`、`focusState` 并清除会话故障。
 - 预览流停止时清除当前会话，但保留最近显示的会话布局，使旧画面在新会话首帧前维持原位置和比例。
 
 ## 预览布局、尺寸与镜像
@@ -136,6 +140,10 @@
 ## 对焦
 
 - 使用 CameraX 默认对焦策略，设备支持 `CONTROL_AF_MODE_CONTINUOUS_PICTURE` 时为连续对焦。
+- 通过 `Preview` 的 `Camera2Interop` 会话捕获回调实时读取 `CaptureResult.CONTROL_AF_STATE` 并映射为 `CameraFocusState`。
+- `PASSIVE_SCAN` 与 `ACTIVE_SCAN` 映射为 `Scanning`；`PASSIVE_FOCUSED` 与 `FOCUSED_LOCKED` 映射为 `Focused`；`PASSIVE_UNFOCUSED` 与 `NOT_FOCUSED_LOCKED` 映射为 `Unfocused`；`INACTIVE` 或未上报映射为 `Inactive`。
+- 单轮对焦扫描持续达到 `3000ms` 仍未结束时降级为 `Unfocused`，避免异常 HAL 长期卡在扫描态；切换扫描模式或离开扫描态后重新计时。
+- 对焦状态监听在相机线程去重，状态变化时切主线程写入 `CameraPreviewState` 快照与 `focusState`，且不会轮换 transform identity。
 - 设备支持 `CONTROL_AF_MODE_AUTO` 但不支持 `CONTROL_AF_MODE_CONTINUOUS_PICTURE`，且支持中心 AF 分区时，在每个会话首帧对画面中心自动触发一次对焦，并禁用自动取消以保持焦点。
 - 显式调用 `CameraPreviewState.requestFocus()` 时，支持 `CONTROL_AF_MODE_AUTO` 且支持中心 AF 分区的设备均对画面中心触发一次对焦；支持连续对焦的设备保留 CameraX 默认自动取消以恢复连续对焦。
 - 不支持 `CONTROL_AF_MODE_AUTO` 或不支持中心 AF 分区的设备安全忽略对焦请求，避免触发 CameraX `IllegalArgumentException`。
@@ -143,7 +151,7 @@
 
 ## 坐标变换
 
-- `CameraPreviewState` 以不可变快照和 `AtomicReference` 跨线程发布变换，分析线程无锁读取，只在主线程整体替换。
+- `CameraPreviewState` 以不可变快照和 `AtomicReference` 跨线程发布变换与对焦状态，分析线程无锁读取，只在主线程整体替换。
 - 原始帧变换链为 `raw frame -> crop rect -> rotation -> ContentScale -> target mirror`。
 - 目标镜像由当前活动会话的平台镜像与 `CameraMirrorMode` 直接派生，首帧上屏当刻即发布新会话对应的镜像变换，不依赖下一帧重组纠正。
 - 会话、有效布局尺寸、`contentScale` 或目标镜像变化必须使旧 transform token 失效。
@@ -196,12 +204,13 @@
 
 | 测试类 | 覆盖范围 |
 |---|---|
-| `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、故障优先级与自动重连清理、首帧前相机状态错误去重与保留、截图渲染、宽高比选择、分析分辨率上限过滤 |
+| `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、对焦状态跨会话隔离与 token 保持、采样帧对焦状态记录、故障优先级与自动重连清理、首帧前相机状态错误去重与保留、截图渲染、宽高比选择、分析分辨率上限过滤 |
 | `Nv21Test` | YUV_420_888 行列步长转换、NV21 尺寸校验、`toBitmap()` |
 | `CameraDevicesStateTest` | 设备发布、同一异常连续失败、过期与关闭后的结果 |
+| `CameraFocusStateMonitorTest` | Camera2 对焦状态映射、相机线程去重、扫描超时降级重置与停启关闭隔离 |
 | `CameraFocusControllerTest` | 自动对焦能力分级与自动取消策略、单次自动对焦首帧触发与重复启动幂等、停启恢复触发、连续对焦显式触发与首帧跳过、定焦忽略、同步与异步对焦异常转发、取消与关闭后错误过滤 |
-| `CameraFramePipelineTest` | 原始帧转换期关闭、会话切换与排队期间停止恢复的丢弃及跨会话 token 隔离、采样背压丢帧、停止或停启后跳过排队帧、Bitmap 回收、间隔动态缩短重排、执行器关闭时拒绝任务与资源回收、线程中断隔离 |
-| `CameraPreviewIntegrationTest` | 真实相机下的 NV21 帧与旋转、采样帧、截图镜像、`Fit` 留边布局、平台设备顺序、cameraId 选择与错误、retry 刷新协调与连续重试、运行期抢占重连的采样暂停恢复与故障自动清除、布局与镜像变化不重建会话、帧处理模式变化重建会话、Lifecycle 停止与恢复及排队旧帧隔离、退出组合后关闭分析线程 |
+| `CameraFramePipelineTest` | 原始帧转换期关闭、会话切换与排队期间停止恢复的丢弃及跨会话 token 隔离、原始帧入队对焦状态记录、采样背压丢帧、停止或停启后跳过排队帧、Bitmap 回收、间隔动态缩短重排、执行器关闭时拒绝任务与资源回收、线程中断隔离 |
+| `CameraPreviewIntegrationTest` | 真实相机下的 NV21 帧与旋转、采样帧、截图镜像、`Fit` 留边布局、平台设备顺序、cameraId 选择与错误、retry 刷新协调与连续重试、运行期抢占重连的采样与对焦状态暂停恢复及故障自动清除、布局与镜像变化不重建会话、帧处理模式变化重建会话、Lifecycle 停止与恢复及排队旧帧隔离、退出组合后重置状态并关闭分析线程 |
 | `CameraManifestTest` | 合并后的相机硬件特性仍为可选 |
 
 - 仪器测试 APK 的 targetSdk 与 compileSdk 保持一致，避免只覆盖旧版兼容行为。
