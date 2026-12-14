@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0
+
+### ✨ Features
+
+- `CameraPreviewState.requestFocus()` 支持在连续对焦摄像头上手动触发中心对焦。
+- 相机被抢占或运行报错后支持自动重连，恢复后自动清除 `CameraPreviewState.failure` 并恢复帧采样。
+
+### ♻️ Changes
+
+- 公开枚举 `CameraLens`、`CameraMirrorMode` 和 `CameraPreviewException.Reason` 的成员命名统一调整为 `PascalCase`。
+
+### 🐛 Bug Fixes
+
+- 修复无效 `CameraFrameTransformToken` 与自身比较返回 `true` 的问题，确保始终返回 `false`。
+- 修复 `CameraFrame.PreviewSampled` 回调结束后无法通过 `CameraPreviewState.createTransformToPreview()` 计算坐标矩阵的问题。
+- 修复切换摄像头首帧上屏时目标镜像矩阵延迟更新的问题。
+- 修复相机会话切换、重试及生命周期停启恢复时残留旧帧回调的问题。
+
 ## 1.1.1
 
 ### ♻️ Changes
