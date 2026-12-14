@@ -199,6 +199,12 @@ private fun CameraContent(
     }
 
     Button(
+      onClick = state::requestFocus,
+    ) {
+      Text(text = "对焦")
+    }
+
+    Button(
       onClick = {
         state.takeScreenshot(mirrorMode)?.also { bitmap ->
           screenshot = bitmap

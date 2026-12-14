@@ -68,9 +68,9 @@ class CameraPreviewState internal constructor() {
   }
 
   /**
-   * 请求当前预览执行一次自动对焦
+   * 请求当前预览对画面中心执行一次自动对焦
    *
-   * 使用连续对焦、设备不支持单次自动对焦、预览未运行或已离开组合时不执行操作。
+   * 设备不支持自动对焦或对焦分区，或者预览未运行、已离开组合时不执行操作。
    */
   @MainThread
   fun requestFocus() {

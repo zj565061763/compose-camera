@@ -1,6 +1,7 @@
 package com.sd.lib.compose.camera
 
 import android.graphics.Bitmap
+import android.hardware.camera2.CameraCharacteristics
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraInfo
@@ -21,23 +22,11 @@ class CameraFocusControllerTest {
   @Test
   @UiThreadTest
   fun autoFocusOnly_triggersOnSessionStartAndExplicitRequestWhileActive() {
-    val operations = FakeCameraFocusOperations(isAutoFocusOnly = true)
+    val operations = FakeCameraFocusOperations(capability = CameraFocusCapability.AutoFocusOnly)
     val errors = mutableListOf<Throwable>()
     val state = CameraPreviewState()
     val controller = CameraFocusController(operations, errors::add)
-    val sessionController = object : CameraSessionController {
-      override fun takeScreenshot(mirrorMode: CameraMirrorMode): Bitmap? {
-        return null
-      }
-
-      override fun requestFocus() {
-        controller.requestFocus()
-      }
-
-      override fun onFrameProcessorUpdated() {
-      }
-    }
-    state.attachSessionController(sessionController)
+    attachFocusController(state, controller)
 
     // 会话尚未开始上屏时忽略对焦请求
     state.requestFocus()
@@ -64,8 +53,32 @@ class CameraFocusControllerTest {
 
   @Test
   @UiThreadTest
-  fun continuousOrUnsupportedFocus_ignoresStartAndExplicitRequest() {
-    val operations = FakeCameraFocusOperations(isAutoFocusOnly = false)
+  fun continuousFocus_skipsSessionStartAndTriggersOnExplicitRequest() {
+    val operations = FakeCameraFocusOperations(capability = CameraFocusCapability.Continuous)
+    val errors = mutableListOf<Throwable>()
+    val state = CameraPreviewState()
+    val controller = CameraFocusController(operations, errors::add)
+    attachFocusController(state, controller)
+
+    state.requestFocus()
+    assertThat(operations.triggerCount).isEqualTo(0)
+
+    controller.onSessionStarted()
+    assertThat(operations.triggerCount).isEqualTo(0)
+
+    state.requestFocus()
+    assertThat(operations.triggerCount).isEqualTo(1)
+
+    controller.onSessionStopped()
+    state.requestFocus()
+    assertThat(operations.triggerCount).isEqualTo(1)
+    assertThat(errors).isEmpty()
+  }
+
+  @Test
+  @UiThreadTest
+  fun unsupportedFocus_ignoresStartAndExplicitRequest() {
+    val operations = FakeCameraFocusOperations(capability = CameraFocusCapability.Unsupported)
     val controller = CameraFocusController(operations) {}
 
     controller.onSessionStarted()
@@ -75,9 +88,47 @@ class CameraFocusControllerTest {
   }
 
   @Test
+  fun resolveFocusCapability_classifiesModesAndConfiguresAutoCancel() {
+    assertThat(resolveFocusCapability(null)).isEqualTo(CameraFocusCapability.Unsupported)
+    assertThat(
+      resolveFocusCapability(intArrayOf(CameraCharacteristics.CONTROL_AF_MODE_OFF)),
+    ).isEqualTo(CameraFocusCapability.Unsupported)
+    assertThat(
+      resolveFocusCapability(intArrayOf(CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE)),
+    ).isEqualTo(CameraFocusCapability.Unsupported)
+    assertThat(
+      resolveFocusCapability(
+        intArrayOf(
+          CameraCharacteristics.CONTROL_AF_MODE_OFF,
+          CameraCharacteristics.CONTROL_AF_MODE_AUTO,
+        ),
+      ),
+    ).isEqualTo(CameraFocusCapability.AutoFocusOnly)
+    assertThat(
+      resolveFocusCapability(
+        intArrayOf(
+          CameraCharacteristics.CONTROL_AF_MODE_AUTO,
+          CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+        ),
+      ),
+    ).isEqualTo(CameraFocusCapability.Continuous)
+    assertThat(
+      resolveFocusCapability(
+        intArrayOf(
+          CameraCharacteristics.CONTROL_AF_MODE_AUTO,
+          CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+        ),
+      ),
+    ).isEqualTo(CameraFocusCapability.Continuous)
+
+    assertThat(createCenterFocusAction(disableAutoCancel = true).isAutoCancelEnabled).isFalse()
+    assertThat(createCenterFocusAction(disableAutoCancel = false).isAutoCancelEnabled).isTrue()
+  }
+
+  @Test
   @UiThreadTest
   fun focusFailure_reportsWhileOpenAndIgnoresAfterClose() {
-    val operations = FakeCameraFocusOperations(isAutoFocusOnly = true)
+    val operations = FakeCameraFocusOperations(capability = CameraFocusCapability.AutoFocusOnly)
     val errors = mutableListOf<Throwable>()
     val controller = CameraFocusController(operations, errors::add)
 
@@ -137,8 +188,25 @@ class CameraFocusControllerTest {
   }
 }
 
+private fun attachFocusController(state: CameraPreviewState, controller: CameraFocusController) {
+  state.attachSessionController(
+    object : CameraSessionController {
+      override fun takeScreenshot(mirrorMode: CameraMirrorMode): Bitmap? {
+        return null
+      }
+
+      override fun requestFocus() {
+        controller.requestFocus()
+      }
+
+      override fun onFrameProcessorUpdated() {
+      }
+    },
+  )
+}
+
 private class FakeCameraFocusOperations(
-  override val isAutoFocusOnly: Boolean,
+  override val capability: CameraFocusCapability,
 ) : CameraFocusOperations {
   private val _callbacks = ArrayDeque<(Throwable?) -> Unit>()
 

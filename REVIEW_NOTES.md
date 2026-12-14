@@ -64,8 +64,8 @@
 - 截图异常同时通过 `CameraPreview.onError` 报告。
 - 成功返回的独立 Bitmap 由调用方负责回收。
 - `requestFocus()` 必须在主线程调用。
-- `requestFocus()` 仅在当前摄像头只支持单次自动对焦且支持中心对焦分区时触发请求。
-- 连续对焦、设备不支持单次自动对焦或对焦分区、预览未运行或已离开组合时，`requestFocus()` 安全忽略。
+- `requestFocus()` 在当前摄像头支持自动对焦（`CONTROL_AF_MODE_AUTO`）且支持中心对焦分区时对画面中心触发一次对焦。
+- 设备不支持自动对焦或对焦分区、预览未运行或已离开组合时，`requestFocus()` 安全忽略。
 
 ## 内部模块分层
 
@@ -77,7 +77,7 @@
 | `Nv21.kt` | `YUV_420_888` 转 NV21、尺寸边界校验与 NV21 转 JPEG |
 | `CameraDeviceInfo.kt` / `CameraDevicesState.kt` / `CameraDevicesLoader.kt` | 设备模型、设备状态、平台顺序匹配与带版本号去重的异步设备枚举 |
 | `CameraSession.kt` / `ListenableFutures.kt` | 单次 CameraX 生命周期绑定、流状态首帧门控、截图、相机状态错误转发与 `ListenableFuture` 回调解包 |
-| `CameraFocusController.kt` | 单次自动对焦能力检测、首帧自动对焦与显式对焦请求 |
+| `CameraFocusController.kt` | 自动对焦能力检测、单次自动对焦首帧触发与显式中心对焦请求 |
 | `CameraFramePipeline.kt` | 分析单线程执行器、原始帧分析器与动态间隔采样器 |
 
 ## 设备枚举与手动恢复
@@ -136,8 +136,9 @@
 ## 对焦
 
 - 使用 CameraX 默认对焦策略，设备支持时为连续对焦。
-- 设备只支持 `CONTROL_AF_MODE_AUTO` 且 `CameraInfo.isFocusMeteringSupported` 支持中心 AF 分区时，在每个会话首帧对画面中心触发一次单次对焦，之后仅响应 `CameraPreviewState.requestFocus()`。
-- 不支持 AF 分区的设备安全忽略单次对焦，避免触发 CameraX `IllegalArgumentException`。
+- 设备只支持 `CONTROL_AF_MODE_AUTO`（不支持连续对焦）且支持中心 AF 分区时，在每个会话首帧对画面中心自动触发一次对焦，并禁用自动取消以保持焦点。
+- 显式调用 `CameraPreviewState.requestFocus()` 时，支持 `CONTROL_AF_MODE_AUTO` 且支持中心 AF 分区的设备均对画面中心触发一次对焦；支持连续对焦的设备保留 CameraX 默认自动取消以恢复连续对焦。
+- 不支持 `CONTROL_AF_MODE_AUTO` 或不支持中心 AF 分区的设备安全忽略对焦请求，避免触发 CameraX `IllegalArgumentException`。
 - 新的对焦请求会取消进行中的请求，被取消不视为错误；其他对焦失败通过 `onError` 报告。
 
 ## 坐标变换
@@ -181,7 +182,7 @@
 - `onError` 接收设备枚举、选择、打开、配置、运行、帧回调、对焦和截图异常。
 - 设备枚举、相机选择、`ProcessCameraProvider` 初始化、绑定和 CameraX 相机状态错误必须同时写入 `CameraPreviewState.failure`。
 - 同时存在时，`failure` 优先返回会话故障，其次返回设备枚举故障。
-- 会话故障在新会话首帧上屏、已上屏会话自动重连回到无错误的 `OPEN` 状态或调用 `retry()` 后清除；已上屏会话在非无错误 `OPEN` 状态期间暂停采样与单次对焦，恢复无错误 `OPEN` 后继续。
+- 会话故障在新会话首帧上屏、已上屏会话自动重连回到无错误的 `OPEN` 状态或调用 `retry()` 后清除；已上屏会话在非无错误 `OPEN` 状态期间暂停采样与对焦，恢复无错误 `OPEN` 后继续。
 - 设备枚举故障在枚举成功或调用 `retry()` 后清除，新会话首帧不清除它。
 - 对焦、帧处理和截图异常不得写入 `failure`，只通过 `onError` 作为诊断事件报告。
 - `CameraPreviewException` 区分无设备、目标不存在、打开或配置失败以及运行错误。
@@ -198,7 +199,7 @@
 | `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、故障优先级与自动重连清理、首帧前相机状态错误去重与保留、截图渲染、宽高比选择、分析分辨率上限过滤 |
 | `Nv21Test` | YUV_420_888 行列步长转换、NV21 尺寸校验、`toBitmap()` |
 | `CameraDevicesStateTest` | 设备发布、同一异常连续失败、过期与关闭后的结果 |
-| `CameraFocusControllerTest` | 单次自动对焦首帧触发与重复启动幂等、停启恢复触发、显式对焦请求、连续对焦忽略、同步与异步对焦异常转发、取消与关闭后错误过滤 |
+| `CameraFocusControllerTest` | 自动对焦能力分级与自动取消策略、单次自动对焦首帧触发与重复启动幂等、停启恢复触发、连续对焦显式触发与首帧跳过、定焦忽略、同步与异步对焦异常转发、取消与关闭后错误过滤 |
 | `CameraFramePipelineTest` | 原始帧转换期关闭、会话切换与排队期间停止恢复的丢弃及跨会话 token 隔离、采样背压丢帧、停止或停启后跳过排队帧、Bitmap 回收、间隔动态缩短重排、执行器关闭时拒绝任务与资源回收、线程中断隔离 |
 | `CameraPreviewIntegrationTest` | 真实相机下的 NV21 帧与旋转、采样帧、截图镜像、`Fit` 留边布局、平台设备顺序、cameraId 选择与错误、retry 刷新协调与连续重试、运行期抢占重连的采样暂停恢复与故障自动清除、布局与镜像变化不重建会话、帧处理模式变化重建会话、Lifecycle 停止与恢复及排队旧帧隔离、退出组合后关闭分析线程 |
 | `CameraManifestTest` | 合并后的相机硬件特性仍为可选 |
