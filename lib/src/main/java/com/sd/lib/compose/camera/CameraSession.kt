@@ -304,7 +304,7 @@ internal class CameraSession(
       if (cameraState.type == CameraState.Type.OPEN && error == null) {
         state.clearSessionFailure()
         resumeSessionWork()
-      } else if (cameraState.type != CameraState.Type.OPEN) {
+      } else {
         pauseSessionWork()
       }
     }
