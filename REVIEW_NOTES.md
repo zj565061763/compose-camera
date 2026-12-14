@@ -135,8 +135,8 @@
 
 ## 对焦
 
-- 使用 CameraX 默认对焦策略，设备支持时为连续对焦。
-- 设备只支持 `CONTROL_AF_MODE_AUTO`（不支持连续对焦）且支持中心 AF 分区时，在每个会话首帧对画面中心自动触发一次对焦，并禁用自动取消以保持焦点。
+- 使用 CameraX 默认对焦策略，设备支持 `CONTROL_AF_MODE_CONTINUOUS_PICTURE` 时为连续对焦。
+- 设备支持 `CONTROL_AF_MODE_AUTO` 但不支持 `CONTROL_AF_MODE_CONTINUOUS_PICTURE`，且支持中心 AF 分区时，在每个会话首帧对画面中心自动触发一次对焦，并禁用自动取消以保持焦点。
 - 显式调用 `CameraPreviewState.requestFocus()` 时，支持 `CONTROL_AF_MODE_AUTO` 且支持中心 AF 分区的设备均对画面中心触发一次对焦；支持连续对焦的设备保留 CameraX 默认自动取消以恢复连续对焦。
 - 不支持 `CONTROL_AF_MODE_AUTO` 或不支持中心 AF 分区的设备安全忽略对焦请求，避免触发 CameraX `IllegalArgumentException`。
 - 新的对焦请求会取消进行中的请求，被取消不视为错误；其他对焦失败通过 `onError` 报告。

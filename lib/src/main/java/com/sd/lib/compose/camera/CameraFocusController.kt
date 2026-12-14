@@ -108,13 +108,16 @@ internal fun CameraInfo.focusCapability(): CameraFocusCapability {
   return resolveFocusCapability(modes)
 }
 
+/** CameraX 预览模板仅回退到 `CONTROL_AF_MODE_CONTINUOUS_PICTURE`，不会启用 `CONTROL_AF_MODE_CONTINUOUS_VIDEO` */
 internal fun resolveFocusCapability(modes: IntArray?): CameraFocusCapability {
   if (modes == null || CameraCharacteristics.CONTROL_AF_MODE_AUTO !in modes) {
     return CameraFocusCapability.Unsupported
   }
-  val hasContinuous = CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE in modes ||
-    CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_VIDEO in modes
-  return if (hasContinuous) CameraFocusCapability.Continuous else CameraFocusCapability.AutoFocusOnly
+  return if (CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE in modes) {
+    CameraFocusCapability.Continuous
+  } else {
+    CameraFocusCapability.AutoFocusOnly
+  }
 }
 
 /** 创建画面中心自动对焦动作，仅单次对焦时禁用自动取消，连续对焦保留默认自动取消以恢复连续对焦 */

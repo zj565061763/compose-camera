@@ -119,7 +119,7 @@ class CameraFocusControllerTest {
           CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
         ),
       ),
-    ).isEqualTo(CameraFocusCapability.Continuous)
+    ).isEqualTo(CameraFocusCapability.AutoFocusOnly)
 
     assertThat(createCenterFocusAction(disableAutoCancel = true).isAutoCancelEnabled).isFalse()
     assertThat(createCenterFocusAction(disableAutoCancel = false).isAutoCancelEnabled).isTrue()
