@@ -108,11 +108,7 @@ internal class RawFrameAnalyzer(
   }
 }
 
-/**
- * 在主线程按间隔截取预览区域，并交由分析线程同步回调。
- *
- * 上一帧仍在回调时跳过本次采样，只保留最新画面；采样间隔在组合期间变化时动态重排下一次触发时间。
- */
+/** 主线程按间隔截取预览区域并交由分析线程回调；上一帧未完成时跳过采样，间隔变化时重排下次触发时间 */
 internal class PreviewFrameSampler(
   private val frameProcessor: () -> FrameProcessor,
   private val captureFrame: () -> CameraFrame.PreviewSampled?,

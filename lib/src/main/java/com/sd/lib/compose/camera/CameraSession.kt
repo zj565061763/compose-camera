@@ -33,11 +33,7 @@ internal data class CameraSessionConfig(
   val previewViewSize: IntSize,
 )
 
-/**
- * 把一次预览配置绑定到 CameraX，关闭后忽略所有迟到回调。
- *
- * 除原始帧和采样帧回调在分析线程执行外，其余操作都在主线程执行。
- */
+/** 管理单次 CameraX 生命周期绑定，除帧回调外均在主线程执行，关闭后忽略迟到回调 */
 internal class CameraSession(
   private val context: Context,
   private val lifecycleOwner: LifecycleOwner,

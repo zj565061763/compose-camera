@@ -175,7 +175,6 @@ class CameraPreviewStateTest {
     state.startSession(session(contentSize = IntSize(2, 2)))
     val bitmap = Bitmap.createBitmap(4, 3, Bitmap.Config.ARGB_8888)
     val frame = CameraFrame.PreviewSampled(bitmap, 0, state.currentTransformIdentity())
-    // 模拟回调结束后 data 已被回收
     bitmap.recycle()
 
     assertThat(state.createTransformToPreview(frame)).isNotNull()

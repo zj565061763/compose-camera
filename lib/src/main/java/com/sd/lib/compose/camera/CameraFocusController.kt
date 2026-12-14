@@ -18,7 +18,6 @@ internal enum class CameraFocusCapability {
   Continuous,
 }
 
-/** 抽象底层对焦能力，便于测试与扩展更多对焦控制 */
 internal interface CameraFocusOperations {
   val capability: CameraFocusCapability
 
@@ -26,11 +25,7 @@ internal interface CameraFocusOperations {
   fun triggerCenterFocus(onResult: (Throwable?) -> Unit)
 }
 
-/**
- * 管理单个会话期间的自动对焦生命周期
- *
- * 摄像头仅支持单次自动对焦时于首帧上屏后自动触发一次对焦，支持自动对焦时响应显式的 [requestFocus] 请求。
- */
+/** 仅支持单次自动对焦时在首帧上屏后自动对焦一次，并在支持自动对焦时响应 [requestFocus] */
 internal class CameraFocusController(
   private val operations: CameraFocusOperations,
   private val onError: (Throwable) -> Unit,
@@ -72,6 +67,7 @@ internal class CameraXFocusOperations(
   override val capability: CameraFocusCapability = camera.cameraInfo.focusCapability()
 
   override fun triggerCenterFocus(onResult: (Throwable?) -> Unit) {
+    // 单次对焦禁用自动取消以保持焦点，连续对焦保留自动取消以恢复连续对焦
     val action = createCenterFocusAction(disableAutoCancel = capability == CameraFocusCapability.AutoFocusOnly)
     // 部分支持 AF_MODE_AUTO 的外接或模拟器摄像头没有 AF 测光分区，直接调用会抛 IllegalArgumentException
     val isSupported = try {
@@ -97,7 +93,6 @@ internal class CameraXFocusOperations(
   }
 }
 
-/** 识别摄像头的自动对焦能力，定焦镜头忽略对焦请求，支持连续对焦时仅响应手动触发 */
 @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
 internal fun CameraInfo.focusCapability(): CameraFocusCapability {
   val modes = try {
@@ -120,7 +115,6 @@ internal fun resolveFocusCapability(modes: IntArray?): CameraFocusCapability {
   }
 }
 
-/** 创建画面中心自动对焦动作，仅单次对焦时禁用自动取消，连续对焦保留默认自动取消以恢复连续对焦 */
 internal fun createCenterFocusAction(disableAutoCancel: Boolean): FocusMeteringAction {
   val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f)
   return FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)

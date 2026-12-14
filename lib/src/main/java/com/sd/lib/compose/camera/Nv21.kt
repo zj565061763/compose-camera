@@ -28,7 +28,7 @@ internal fun ImageProxy.toNv21(reuse: ByteArray?): ByteArray? {
   return output
 }
 
-/** 按行列步长读取三个平面，输出 Y 平面后接 VU 交错平面；U、V 平面的步长由格式保证相同 */
+/** 按行列步长输出 Y 平面与 VU 交错平面；`YUV_420_888` 保证 U、V 平面步长相同 */
 internal fun copyYuv420ToNv21(
   width: Int,
   height: Int,

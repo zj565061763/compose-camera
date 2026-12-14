@@ -71,12 +71,7 @@ internal fun calculatePreviewGeometry(
   )
 }
 
-/**
- * 按 [contentScale] 把预览控件放到内容区域
- *
- * 控件保持相机内容的宽高比并按最大轴缩放以保留清晰度，因此 `PreviewView` 不会自行裁剪或留边；
- * 非等比缩放和额外镜像围绕中心通过 Compose 图层完成。
- */
+/** 按相机宽高比与最大轴缩放测量预览控件以保留清晰度，非等比缩放和额外镜像围绕中心由 Compose 图层完成 */
 internal fun Modifier.previewContent(
   contentSize: IntSize?,
   contentScale: ContentScale,
@@ -143,7 +138,6 @@ internal fun createRawFrameToPreviewMatrix(
   }
 }
 
-/** 围绕预览区域水平中心翻转矩阵 */
 internal fun applyHorizontalMirror(matrix: Matrix, previewWidth: Int) {
   matrix.postScale(-1f, 1f, previewWidth / 2f, 0f)
 }

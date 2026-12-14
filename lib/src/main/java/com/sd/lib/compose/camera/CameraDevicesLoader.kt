@@ -50,7 +50,7 @@ internal class CameraXDevicesSource(private val context: Context) : CameraDevice
   }
 }
 
-/** 按系统相机列表的顺序返回 CameraX 可用的摄像头，与平台设备顺序一致 */
+/** 按系统相机列表顺序返回 CameraX 可用的摄像头 */
 internal fun ProcessCameraProvider.platformOrderedCameraInfos(context: Context): List<CameraInfo> {
   val cameraInfos = availableCameraInfos
   val platformIds = try {
@@ -99,7 +99,7 @@ internal fun CameraInfo.cameraIdOrNull(): String? {
   }
 }
 
-/** 读取镜头方向，厂商 HAL 缺失或返回未知枚举时回退为 `null`，避免阻断整批设备枚举 */
+/** 读取镜头方向，异常或非前后置镜头时返回 `null`，避免异常 HAL 阻断设备枚举 */
 internal fun CameraInfo.resolveCameraLensOrNull(): CameraLens? {
   val facing = try {
     lensFacing

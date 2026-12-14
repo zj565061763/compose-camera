@@ -24,7 +24,7 @@ class CameraDevicesState internal constructor() {
   /** 最近一次枚举到的摄像头 */
   val devices: State<List<CameraDeviceInfo>> = _devices
 
-  /** 是否正在重新读取摄像头列表 */
+  /** 是否正在读取摄像头列表 */
   val isLoading: State<Boolean> = _isLoading
 
   /** 当前设备枚举错误 */
@@ -79,10 +79,9 @@ class CameraDevicesState internal constructor() {
 }
 
 /**
- * 发布当前能够识别的摄像头
+ * 创建并记住摄像头列表状态
  *
- * 调用方应在取得 `android.permission.CAMERA` 后组合。
- * 状态不会监听运行时设备变化；需要更新列表时调用 [CameraDevicesState.refresh] 主动重新枚举。
+ * 调用方应在取得 `android.permission.CAMERA` 后组合；状态不监听运行时设备变化，需要更新时调用 [CameraDevicesState.refresh]。
  */
 @Composable
 fun rememberCameraDevicesState(): CameraDevicesState {

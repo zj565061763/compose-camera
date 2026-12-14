@@ -14,7 +14,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
 import java.util.concurrent.atomic.AtomicReference
 
-/** 面向活动相机会话的控制接口，新增缩放、补光灯或点按对焦等能力时统一在此扩展 */
+/** 活动相机会话的控制入口 */
 internal interface CameraSessionController {
   @MainThread
   fun takeScreenshot(mirrorMode: CameraMirrorMode): Bitmap?
@@ -57,21 +57,17 @@ class CameraPreviewState internal constructor() {
   val failure: State<Throwable?> = _failure
 
   /**
-   * 截取当前预览区域，并按照 [mirrorMode] 决定返回图片的镜像状态。
+   * 按 [mirrorMode] 截取当前预览区域
    *
-   * 返回的图片已经应用显示旋转和 `ContentScale`，不包含预览上层内容，由调用方负责回收。
-   * 预览尚未产生有效帧、已经离开组合或发生普通截图异常时返回 `null`；截图异常同时通过 [CameraPreview] 的 `onError` 报告。
+   * 返回的图片已应用显示旋转和 [ContentScale]，不包含预览上层内容，由调用方负责回收。
+   * 预览尚未产生有效帧、已离开组合或截图异常时返回 `null`，异常同时通过 [CameraPreview] 的 `onError` 报告。
    */
   @MainThread
   fun takeScreenshot(mirrorMode: CameraMirrorMode = CameraMirrorMode.Auto): Bitmap? {
     return _sessionController?.takeScreenshot(mirrorMode)
   }
 
-  /**
-   * 请求当前预览对画面中心执行一次自动对焦
-   *
-   * 设备不支持自动对焦或对焦分区，或者预览未运行、已离开组合时不执行操作。
-   */
+  /** 对画面中心请求一次自动对焦；设备不支持自动对焦、预览未运行或已离开组合时忽略 */
   @MainThread
   fun requestFocus() {
     _sessionController?.requestFocus()
@@ -100,10 +96,7 @@ class CameraPreviewState internal constructor() {
     return token.matches(_snapshot.get().transformIdentity)
   }
 
-  /**
-   * 把 [CameraFrame] 坐标映射到 Compose 预览区域，
-   * 原始帧矩阵包含裁剪、显示旋转、[ContentScale] 和目标镜像，采样帧矩阵只包含目标镜像。
-   */
+  /** 创建 [CameraFrame] 到 Compose 预览区域的坐标矩阵；原始帧包含裁剪、显示旋转、[ContentScale] 和目标镜像，采样帧只包含目标镜像 */
   @AnyThread
   fun createTransformToPreview(frame: CameraFrame): Matrix? {
     val snapshot = _snapshot.get()
