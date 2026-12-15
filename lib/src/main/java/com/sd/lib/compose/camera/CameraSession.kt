@@ -313,10 +313,15 @@ internal class CameraSession(
   fun onCameraStateChanged(cameraState: CameraState) {
     if (_closed) return
     val error = cameraState.error
-    if (error != null && error != _reportedError) {
-      fail(cameraStateException(cameraState.type, error))
+    // 重连期间会经过无错误的 PENDING_OPEN / OPENING / CLOSING 过渡态，仅在回到 OPEN 或 CLOSED 稳定态时清空去重记录
+    if (error != null) {
+      if (error != _reportedError) {
+        fail(cameraStateException(cameraState.type, error))
+      }
+      _reportedError = error
+    } else if (cameraState.type == CameraState.Type.OPEN || cameraState.type == CameraState.Type.CLOSED) {
+      _reportedError = null
     }
-    _reportedError = error
     val session = _activeSession ?: return
     if (cameraState.type == CameraState.Type.OPEN && error == null) {
       state.clearSessionFailure()

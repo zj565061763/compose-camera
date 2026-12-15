@@ -199,7 +199,7 @@
 - `CameraPreviewException` 区分无设备、目标不存在、打开或配置失败以及运行错误。
 - 绑定或配置失败报告为 `CameraOpenFailed` 并保留 cause。
 - CameraX 相机状态错误在 `OPEN` 或 `CLOSING` 状态报告为 `CameraRuntimeError`，其余状态报告为 `CameraOpenFailed`，`cameraErrorCode` 为 `CameraState` 错误码。
-- 同一个相机状态错误只报告一次，错误消失后再次出现时重新报告。
+- 同一个相机状态错误在自动重连过渡态期间只报告一次，回到无错误的 `OPEN` 或 `CLOSED` 状态后再次出现时重新报告。
 
 ## 测试与验证
 
@@ -207,7 +207,7 @@
 
 | 测试类 | 覆盖范围 |
 |---|---|
-| `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、对焦状态与主动对焦能力 `isRequestFocusSupported`（含 `Unsupported`、被动连续对焦、暂停恢复置 `null`、跨会话隔离与 token 保持）、采样帧对焦状态记录、故障优先级与自动重连清理、首帧前相机状态错误去重与保留、截图渲染、宽高比选择、分析分辨率上限过滤 |
+| `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、对焦状态与主动对焦能力 `isRequestFocusSupported`（含 `Unsupported`、被动连续对焦、暂停恢复置 `null`、跨会话隔离与 token 保持）、采样帧对焦状态记录、故障优先级与自动重连清理、首帧前相机状态错误重连去重与恢复重报、截图渲染、宽高比选择、分析分辨率上限过滤 |
 | `Nv21Test` | YUV_420_888 行列步长转换、NV21 尺寸校验、`toBitmap()` |
 | `CameraDevicesStateTest` | 设备发布、同一异常连续失败、过期与关闭后的结果 |
 | `CameraFocusStateMonitorTest` | Camera2 对焦状态映射、按对焦能力挂载捕获回调、相机线程去重、扫描超时降级重置与停启关闭隔离 |

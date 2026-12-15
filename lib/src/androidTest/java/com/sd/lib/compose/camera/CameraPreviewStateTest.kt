@@ -313,15 +313,30 @@ class CameraPreviewStateTest {
     try {
       val inUseError = CameraState.StateError.create(CameraState.ERROR_CAMERA_IN_USE)
       session.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING, inUseError))
-      session.onCameraStateChanged(CameraState.create(CameraState.Type.PENDING_OPEN, inUseError))
+      // 重连期间经过无错误过渡态后再次上报同一错误，不应重复触发 onError 或替换 failure
+      session.onCameraStateChanged(CameraState.create(CameraState.Type.PENDING_OPEN))
+      session.onCameraStateChanged(CameraState.create(CameraState.Type.CLOSING))
+      session.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING))
+      session.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING, inUseError))
       assertThat(errors).hasSize(1)
       val reported = state.failure.value as CameraPreviewException
       assertThat(reported.reason).isEqualTo(CameraPreviewException.Reason.CameraOpenFailed)
       assertThat(reported.cameraErrorCode).isEqualTo(CameraState.ERROR_CAMERA_IN_USE)
 
-      // 首帧尚未上屏前收到 OPEN 不得提前清除故障
+      // 首帧尚未上屏前收到 OPEN 不得提前清除故障，但恢复稳定态后再次报错应重新上报
       session.onCameraStateChanged(CameraState.create(CameraState.Type.OPEN))
       assertThat(state.failure.value).isSameInstanceAs(reported)
+      session.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING, inUseError))
+      assertThat(errors).hasSize(2)
+      val rereportedAfterOpen = state.failure.value as CameraPreviewException
+      assertThat(rereportedAfterOpen).isNotSameInstanceAs(reported)
+      assertThat(rereportedAfterOpen.cameraErrorCode).isEqualTo(CameraState.ERROR_CAMERA_IN_USE)
+
+      // 相机彻底关闭回到无错误的 CLOSED 后再次打开报错，也应重新上报
+      session.onCameraStateChanged(CameraState.create(CameraState.Type.CLOSED))
+      session.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING))
+      session.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING, inUseError))
+      assertThat(errors).hasSize(3)
     } finally {
       session.close()
       executor.close()
