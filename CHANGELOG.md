@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.3
+
+### 🐛 Bug Fixes
+
+- 修复相机自动重连期间同一相机错误重复触发 `onError` 并替换 `CameraPreviewState.failure` 的问题。
+
 ## 2.0.2
 
 ### ✨ Features
