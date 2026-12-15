@@ -1,6 +1,10 @@
 package com.sd.lib.compose.camera
 
+import android.annotation.SuppressLint
 import android.hardware.camera2.CaptureResult
+import android.view.Surface
+import androidx.camera.camera2.impl.Camera2ImplConfig
+import androidx.camera.core.AspectRatio
 import androidx.test.annotation.UiThreadTest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
@@ -10,6 +14,32 @@ import java.util.concurrent.Executor
 
 @RunWith(AndroidJUnit4::class)
 class CameraFocusStateMonitorTest {
+  @Test
+  @SuppressLint("RestrictedApi")
+  fun buildPreviewUseCase_attachesFocusCaptureCallbackOnlyWhenFocusSupported() {
+    val unsupportedPreview = buildPreviewUseCase(
+      rotation = Surface.ROTATION_0,
+      aspectRatio = AspectRatio.RATIO_4_3,
+      focusCapability = CameraFocusCapability.Unsupported,
+      onCaptureAfState = {},
+    )
+    assertThat(Camera2ImplConfig(unsupportedPreview.currentConfig).getSessionCaptureCallback(null)).isNull()
+
+    listOf(
+      CameraFocusCapability.ContinuousPassive,
+      CameraFocusCapability.AutoFocusOnly,
+      CameraFocusCapability.Continuous,
+    ).forEach { capability ->
+      val preview = buildPreviewUseCase(
+        rotation = Surface.ROTATION_0,
+        aspectRatio = AspectRatio.RATIO_4_3,
+        focusCapability = capability,
+        onCaptureAfState = {},
+      )
+      assertThat(Camera2ImplConfig(preview.currentConfig).getSessionCaptureCallback(null)).isNotNull()
+    }
+  }
+
   @Test
   fun resolveCameraFocusState_mapsAllCamera2AfStates() {
     assertThat(resolveCameraFocusState(null)).isEqualTo(CameraFocusState.Inactive)

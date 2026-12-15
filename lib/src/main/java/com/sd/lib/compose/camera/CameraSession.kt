@@ -138,15 +138,17 @@ internal class CameraSession(
     var analysis: ImageAnalysis? = null
     var rawAnalyzer: RawFrameAnalyzer? = null
     var sampler: PreviewFrameSampler? = null
+    val focusCapability: CameraFocusCapability
     val camera = try {
       val rotation = config.displayRotation
       val aspectRatio = chooseAspectRatio(config.previewViewSize, cameraInfo.getSensorRotationDegrees(rotation))
-      preview = Preview.Builder()
-        .setTargetRotation(rotation)
-        .setResolutionSelector(resolutionSelector(aspectRatio, maxSize = null))
-        .setFocusStateCaptureCallback(_focusStateMonitor::onCaptureAfState)
-        .build()
-        .also { it.surfaceProvider = previewView.surfaceProvider }
+      focusCapability = cameraInfo.focusCapability()
+      preview = buildPreviewUseCase(
+        rotation = rotation,
+        aspectRatio = aspectRatio,
+        focusCapability = focusCapability,
+        onCaptureAfState = _focusStateMonitor::onCaptureAfState,
+      ).also { it.surfaceProvider = previewView.surfaceProvider }
 
       when (config.frameMode) {
         FrameProcessorMode.None -> Unit
@@ -195,7 +197,7 @@ internal class CameraSession(
     _rawAnalyzer = rawAnalyzer
     _sampler = sampler
     _focusController = CameraFocusController(
-      operations = CameraXFocusOperations(camera, _mainExecutor),
+      operations = CameraXFocusOperations(camera, _mainExecutor, focusCapability),
       onError = onError,
     )
     _isLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -371,6 +373,24 @@ private fun cameraStateException(type: CameraState.Type, error: CameraState.Stat
     cameraErrorCode = error.code,
     cause = error.cause,
   )
+}
+
+/** 构建预览用例，仅在具备对焦能力时挂载 `CONTROL_AF_STATE` 捕获回调 */
+internal fun buildPreviewUseCase(
+  rotation: Int,
+  aspectRatio: Int,
+  focusCapability: CameraFocusCapability,
+  onCaptureAfState: (Int?) -> Unit,
+): Preview {
+  return Preview.Builder()
+    .setTargetRotation(rotation)
+    .setResolutionSelector(resolutionSelector(aspectRatio, maxSize = null))
+    .also { builder ->
+      if (focusCapability.isFocusSupported) {
+        builder.setFocusStateCaptureCallback(onCaptureAfState)
+      }
+    }
+    .build()
 }
 
 internal fun resolutionSelector(aspectRatio: Int, maxSize: Size?): ResolutionSelector {

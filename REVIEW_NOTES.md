@@ -210,7 +210,7 @@
 | `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、对焦状态与主动对焦能力 `isRequestFocusSupported`（含 `Unsupported`、被动连续对焦、暂停恢复置 `null`、跨会话隔离与 token 保持）、采样帧对焦状态记录、故障优先级与自动重连清理、首帧前相机状态错误去重与保留、截图渲染、宽高比选择、分析分辨率上限过滤 |
 | `Nv21Test` | YUV_420_888 行列步长转换、NV21 尺寸校验、`toBitmap()` |
 | `CameraDevicesStateTest` | 设备发布、同一异常连续失败、过期与关闭后的结果 |
-| `CameraFocusStateMonitorTest` | Camera2 对焦状态映射、相机线程去重、扫描超时降级重置与停启关闭隔离 |
+| `CameraFocusStateMonitorTest` | Camera2 对焦状态映射、按对焦能力挂载捕获回调、相机线程去重、扫描超时降级重置与停启关闭隔离 |
 | `CameraFocusControllerTest` | 对焦能力与 `isRequestFocusSupported` 分级及自动取消策略、单次对焦首帧自动触发与重复启动幂等、停启恢复触发、连续对焦显式触发与首帧跳过、定焦与被动连续对焦忽略、同步与异步对焦异常转发、取消与关闭后错误过滤 |
 | `CameraFramePipelineTest` | 原始帧转换期关闭、会话切换与排队期间停止恢复的丢弃及跨会话 token 隔离、原始帧入队对焦状态记录、采样背压丢帧、停止或停启后跳过排队帧、Bitmap 回收、间隔动态缩短重排、执行器关闭时拒绝任务与资源回收、线程中断隔离 |
 | `CameraPreviewIntegrationTest` | 真实相机下的 NV21 帧与旋转、采样帧、截图镜像、`Fit` 留边布局、平台设备顺序、cameraId 选择与各摄像头对焦能力校验、错误报告、retry 刷新协调与连续重试、运行期抢占重连的采样与对焦状态及 `isRequestFocusSupported` 暂停恢复和故障自动清除、布局与镜像变化不重建会话、帧处理模式变化重建会话、Lifecycle 停止与恢复及排队旧帧隔离、退出组合后重置状态并关闭分析线程 |

@@ -69,9 +69,8 @@ internal class CameraFocusController(
 internal class CameraXFocusOperations(
   private val camera: Camera,
   private val mainExecutor: Executor,
+  override val capability: CameraFocusCapability = camera.cameraInfo.focusCapability(),
 ) : CameraFocusOperations {
-  override val capability: CameraFocusCapability = camera.cameraInfo.focusCapability()
-
   override fun triggerCenterFocus(onResult: (Throwable?) -> Unit) {
     // 单次对焦禁用自动取消以保持焦点，连续对焦保留自动取消以恢复连续对焦
     val action = createCenterFocusAction(disableAutoCancel = capability == CameraFocusCapability.AutoFocusOnly)
