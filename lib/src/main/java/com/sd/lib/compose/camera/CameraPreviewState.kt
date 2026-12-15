@@ -263,18 +263,6 @@ class CameraPreviewState internal constructor() {
     _retryGeneration.intValue = 0
   }
 
-  private fun capturePreviewBitmap(
-    snapshot: PreviewSnapshot,
-    mirrorMode: CameraMirrorMode,
-    capture: () -> Bitmap?,
-  ): Bitmap? {
-    val session = snapshot.session ?: return null
-    val geometry = snapshot.geometry ?: return null
-    val source = capture() ?: return null
-    val shouldMirror = mirrorMode.isMirrored(session.isPreviewMirrored) != session.isPreviewMirrored
-    return renderPreviewBitmap(source, geometry, shouldMirror)
-  }
-
   private fun clearPendingRetryRefresh() {
     _pendingRetryDevicesState = null
     _pendingRetryRefreshVersion = 0
@@ -327,3 +315,16 @@ private data class PreviewSnapshot(
   val isMirrored: Boolean = false,
   val geometry: PreviewGeometry? = null,
 )
+
+/** 按快照几何与平台镜像差异截取并渲染预览画面 */
+private fun capturePreviewBitmap(
+  snapshot: PreviewSnapshot,
+  mirrorMode: CameraMirrorMode,
+  capture: () -> Bitmap?,
+): Bitmap? {
+  val session = snapshot.session ?: return null
+  val geometry = snapshot.geometry ?: return null
+  val source = capture() ?: return null
+  val shouldMirror = mirrorMode.isMirrored(session.isPreviewMirrored) != session.isPreviewMirrored
+  return renderPreviewBitmap(source, geometry, shouldMirror)
+}
