@@ -63,6 +63,7 @@ internal class CameraSession(
 
   @Volatile
   private var _activeSession: PreviewSession? = null
+  private var _isWorkActive = false
   private var _hasSeenIdleStream = false
   private var _reportedError: CameraState.StateError? = null
 
@@ -214,8 +215,9 @@ internal class CameraSession(
     if (!_hasSeenIdleStream || _activeSession != null) return
     val session = createPreviewSession() ?: return
     _activeSession = session
+    _isWorkActive = true
     state.startSession(session)
-    resumeSessionWork()
+    startSessionWorkers(session)
   }
 
   private fun createPreviewSession(): PreviewSession? {
@@ -233,26 +235,32 @@ internal class CameraSession(
           rotationDegrees = info.rotationDegrees,
         )
       },
+      focusCapability = _focusController?.capability ?: CameraFocusCapability.Unsupported,
     )
   }
 
   private fun stopActiveSession() {
     val session = _activeSession
     _activeSession = null
-    pauseSessionWork()
+    if (_isWorkActive) {
+      _isWorkActive = false
+      stopSessionWorkers()
+    }
     if (session != null) {
       resetRawAnalyzer()
       state.clearSession(session)
     }
   }
 
-  private fun resumeSessionWork() {
-    _focusStateMonitor.onSessionStarted()
+  private fun startSessionWorkers(session: PreviewSession) {
+    if (session.focusCapability.isFocusSupported) {
+      _focusStateMonitor.onSessionStarted()
+    }
     _focusController?.onSessionStarted()
     _sampler?.start()
   }
 
-  private fun pauseSessionWork() {
+  private fun stopSessionWorkers() {
     _focusStateMonitor.onSessionStopped()
     _focusController?.onSessionStopped()
     _sampler?.stop()
@@ -307,13 +315,18 @@ internal class CameraSession(
       fail(cameraStateException(cameraState.type, error))
     }
     _reportedError = error
-    if (_activeSession != null) {
-      if (cameraState.type == CameraState.Type.OPEN && error == null) {
-        state.clearSessionFailure()
-        resumeSessionWork()
-      } else {
-        pauseSessionWork()
+    val session = _activeSession ?: return
+    if (cameraState.type == CameraState.Type.OPEN && error == null) {
+      state.clearSessionFailure()
+      if (!_isWorkActive) {
+        _isWorkActive = true
+        state.setSessionFocusActive(session, isActive = true)
+        startSessionWorkers(session)
       }
+    } else if (_isWorkActive) {
+      _isWorkActive = false
+      stopSessionWorkers()
+      state.setSessionFocusActive(session, isActive = false)
     }
   }
 

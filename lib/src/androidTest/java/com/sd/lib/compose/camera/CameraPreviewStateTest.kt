@@ -367,6 +367,7 @@ class CameraPreviewStateTest {
     assertThat(state.failure.value).isNull()
     assertThat(state.displayedSession.value).isNull()
     assertThat(state.previewResolution.value).isEqualTo(IntSize.Zero)
+    assertThat(state.isRequestFocusSupported.value).isNull()
   }
 
   @Test
@@ -399,10 +400,12 @@ class CameraPreviewStateTest {
     val firstSession = session(contentSize = IntSize(100, 100))
     val secondSession = session(contentSize = IntSize(100, 100))
     assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isRequestFocusSupported.value).isNull()
     assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Inactive)
 
     state.startSession(firstSession)
     val token = CameraFrameTransformToken(state.currentTransformIdentity())
+    assertThat(state.isRequestFocusSupported.value).isTrue()
     state.updateFocusState(firstSession, CameraFocusState.Scanning)
     assertThat(state.focusState.value).isEqualTo(CameraFocusState.Scanning)
     assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Scanning)
@@ -416,19 +419,78 @@ class CameraPreviewStateTest {
     assertThat(state.currentFrameTransform(secondSession).focusState).isEqualTo(CameraFocusState.Inactive)
     assertThat(state.isFrameTransformCurrent(token)).isTrue()
 
+    // 相机错误暂停期间重置为 Inactive 与 null，恢复后还原能力且不轮换 transform token
+    state.setSessionFocusActive(firstSession, isActive = false)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isRequestFocusSupported.value).isNull()
+    assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isFrameTransformCurrent(token)).isTrue()
+
+    state.setSessionFocusActive(firstSession, isActive = true)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isRequestFocusSupported.value).isTrue()
+    assertThat(state.isFrameTransformCurrent(token)).isTrue()
+
     state.updateFocusState(firstSession, CameraFocusState.Unfocused)
     assertThat(state.focusState.value).isEqualTo(CameraFocusState.Unfocused)
     assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Unfocused)
 
     state.clearSession(firstSession)
     assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isRequestFocusSupported.value).isNull()
     assertThat(state.currentFrameTransform(firstSession).focusState).isEqualTo(CameraFocusState.Inactive)
 
     state.startSession(secondSession)
     state.updateFocusState(secondSession, CameraFocusState.Focused)
     state.reset()
     assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isRequestFocusSupported.value).isNull()
     assertThat(state.currentFrameTransform(secondSession).focusState).isEqualTo(CameraFocusState.Inactive)
+  }
+
+  @Test
+  @UiThreadTest
+  fun focusCapability_distinguishesUnsupportedAndPassiveContinuousSessions() {
+    val state = CameraPreviewState()
+    state.updatePreviewLayout(IntSize(2, 2), ContentScale.Crop, CameraMirrorMode.Off)
+
+    val unsupportedSession = session(
+      contentSize = IntSize(2, 2),
+      focusCapability = CameraFocusCapability.Unsupported,
+    )
+    state.startSession(unsupportedSession)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Unsupported)
+    assertThat(state.isRequestFocusSupported.value).isFalse()
+    assertThat(state.currentFrameTransform(unsupportedSession).focusState).isEqualTo(CameraFocusState.Unsupported)
+
+    val sampledSource = twoColorBitmap()
+    val sampledFrame = checkNotNull(state.captureSampledFrame { sampledSource })
+    assertThat(sampledFrame.focusState).isEqualTo(CameraFocusState.Unsupported)
+    sampledSource.recycle()
+
+    // 暂停期间回退为 Inactive 与 null，恢复后还原为 Unsupported 与 false
+    state.setSessionFocusActive(unsupportedSession, isActive = false)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isRequestFocusSupported.value).isNull()
+    state.setSessionFocusActive(unsupportedSession, isActive = true)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Unsupported)
+    assertThat(state.isRequestFocusSupported.value).isFalse()
+
+    state.clearSession(unsupportedSession)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isRequestFocusSupported.value).isNull()
+
+    // 被动连续对焦会话支持实时对焦状态，但不支持调用 requestFocus()
+    val passiveSession = session(
+      contentSize = IntSize(2, 2),
+      focusCapability = CameraFocusCapability.ContinuousPassive,
+    )
+    state.startSession(passiveSession)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+    assertThat(state.isRequestFocusSupported.value).isFalse()
+    state.updateFocusState(passiveSession, CameraFocusState.Focused)
+    assertThat(state.focusState.value).isEqualTo(CameraFocusState.Focused)
+    assertThat(state.isRequestFocusSupported.value).isFalse()
   }
 
   @Test
@@ -522,12 +584,14 @@ private fun session(
   contentSize: IntSize,
   isPreviewMirrored: Boolean = false,
   rawFrame: RawFrameLayout? = null,
+  focusCapability: CameraFocusCapability = CameraFocusCapability.Continuous,
 ): PreviewSession {
   return PreviewSession(
     contentSize = contentSize,
     isPreviewMirrored = isPreviewMirrored,
     resolution = rawFrame?.bufferSize ?: contentSize,
     rawFrame = rawFrame,
+    focusCapability = focusCapability,
   )
 }
 

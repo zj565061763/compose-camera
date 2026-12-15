@@ -238,8 +238,8 @@ class CameraPreviewIntegrationTest {
 
   @Test
   fun exactCameraId_startsEveryAvailableCamera() {
-    val cameraIds = cameraInfos().mapNotNull { it.cameraIdOrNull() }
-    assumeTrue(cameraIds.isNotEmpty())
+    val cameras = cameraInfos().mapNotNull { info -> info.cameraIdOrNull()?.let { id -> id to info } }
+    assumeTrue(cameras.isNotEmpty())
     val state = CameraPreviewState()
     var cameraId by mutableStateOf<String?>(null)
     val error = AtomicReference<Throwable?>()
@@ -247,7 +247,7 @@ class CameraPreviewIntegrationTest {
     _composeRule.setContent {
       CameraPreview(modifier = Modifier.size(240.dp), state = state, cameraId = cameraId, onError = error::set)
     }
-    cameraIds.forEach { id ->
+    cameras.forEach { (id, info) ->
       val previousSession = _composeRule.runOnIdle {
         cameraId = id
         state.displayedSession.value
@@ -256,7 +256,16 @@ class CameraPreviewIntegrationTest {
         error.get() != null || (state.currentTransformIdentity() != null && state.displayedSession.value !== previousSession)
       }
       assertThat(error.get()).isNull()
-      _composeRule.runOnIdle { assertThat(state.previewResolution.value).isNotEqualTo(IntSize.Zero) }
+      _composeRule.runOnIdle {
+        assertThat(state.previewResolution.value).isNotEqualTo(IntSize.Zero)
+        val capability = info.focusCapability()
+        assertThat(state.isRequestFocusSupported.value).isEqualTo(capability.isRequestFocusSupported)
+        if (capability.isFocusSupported) {
+          assertThat(state.focusState.value).isNotEqualTo(CameraFocusState.Unsupported)
+        } else {
+          assertThat(state.focusState.value).isEqualTo(CameraFocusState.Unsupported)
+        }
+      }
     }
   }
 
@@ -453,6 +462,10 @@ class CameraPreviewIntegrationTest {
     _composeRule.waitUntil(TIMEOUT_MILLIS) {
       state.currentTransformIdentity() == null && state.previewResolution.value == IntSize.Zero
     }
+    _composeRule.runOnIdle {
+      assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+      assertThat(state.isRequestFocusSupported.value).isNull()
+    }
 
     _composeRule.runOnIdle { lifecycleOwner.start() }
     waitForSession(state, error)
@@ -599,7 +612,9 @@ class CameraPreviewIntegrationTest {
       val activeSession = checkNotNull(session)
 
       _composeRule.runOnIdle {
+        val capability = checkNotNull(state.displayedSession.value).focusCapability
         assertThat(activeSession.isSamplerRunning).isTrue()
+        assertThat(state.isRequestFocusSupported.value).isEqualTo(capability.isRequestFocusSupported)
         val streamConfigError = CameraState.StateError.create(CameraState.ERROR_STREAM_CONFIG)
         activeSession.onCameraStateChanged(CameraState.create(CameraState.Type.OPEN, streamConfigError))
         val streamFailure = state.failure.value as CameraPreviewException
@@ -607,6 +622,7 @@ class CameraPreviewIntegrationTest {
         assertThat(streamFailure.cameraErrorCode).isEqualTo(CameraState.ERROR_STREAM_CONFIG)
         assertThat(activeSession.isSamplerRunning).isFalse()
         assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+        assertThat(state.isRequestFocusSupported.value).isNull()
 
         val inUseError = CameraState.StateError.create(CameraState.ERROR_CAMERA_IN_USE)
         activeSession.onCameraStateChanged(CameraState.create(CameraState.Type.OPENING, inUseError))
@@ -620,11 +636,15 @@ class CameraPreviewIntegrationTest {
         assertThat(state.failure.value).isSameInstanceAs(failure)
         assertThat(activeSession.isSamplerRunning).isFalse()
 
-        // 自动重连回到无错误的 OPEN 状态后，清除故障并恢复采样
+        // 自动重连回到无错误的 OPEN 状态后，清除故障并恢复采样与对焦能力状态
         awaitingResumedSample.set(true)
         activeSession.onCameraStateChanged(CameraState.create(CameraState.Type.OPEN))
         assertThat(state.failure.value).isNull()
         assertThat(activeSession.isSamplerRunning).isTrue()
+        assertThat(state.isRequestFocusSupported.value).isEqualTo(capability.isRequestFocusSupported)
+        if (!capability.isFocusSupported) {
+          assertThat(state.focusState.value).isEqualTo(CameraFocusState.Unsupported)
+        }
       }
 
       assertThat(resumedSampled.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue()
@@ -663,6 +683,7 @@ class CameraPreviewIntegrationTest {
       assertThat(state.currentTransformIdentity()).isNull()
       assertThat(state.displayedSession.value).isNull()
       assertThat(state.focusState.value).isEqualTo(CameraFocusState.Inactive)
+      assertThat(state.isRequestFocusSupported.value).isNull()
     }
     assertThat(error.get()).isNull()
   }

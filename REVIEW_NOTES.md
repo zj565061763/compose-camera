@@ -1,6 +1,6 @@
 # Camera Library Review Notes
 
-本文记录截至 2026-12-14 已确认的行为不变量、回归测试映射和验证清单，是 `lib` 行为约束的唯一权威记录。
+本文记录截至 2026-12-15 已确认的行为不变量、回归测试映射和验证清单，是 `lib` 行为约束的唯一权威记录。
 
 - 修改 `lib` 前必须完整阅读本文件，避免重新引入生命周期、坐标、帧缓冲区和资源释放问题。
 - 修改行为时同步更新本文件和对应测试。
@@ -22,8 +22,8 @@
 | API | 职责 |
 |---|---|
 | `CameraPreview` | 入口 Composable，接收 `state`、`devicesState`、`cameraId`、`CameraMirrorMode`、`ContentScale`、`displayRotation`、`onError` 和 `frameProcessor` |
-| `CameraPreviewState` | 单个预览独占的状态，提供 `previewResolution`、`focusState`、`failure`、`takeScreenshot()`、`requestFocus()`、`retry()` 和帧坐标变换 |
-| `CameraFocusState` | 自动对焦状态：`Inactive`、`Scanning`、`Focused`、`Unfocused` |
+| `CameraPreviewState` | 单个预览独占的状态，提供 `previewResolution`、`focusState`、`isRequestFocusSupported`、`failure`、`takeScreenshot()`、`requestFocus()`、`retry()` 和帧坐标变换 |
+| `CameraFocusState` | 对焦状态：`Inactive`、`Unsupported`、`Scanning`、`Focused`、`Unfocused` |
 | `CameraDevicesState` | 最近一次枚举的设备列表、加载或错误状态和 `refresh()`，可由设备选择 UI 与多个预览共享 |
 | `FrameProcessor` | `None`（默认）、`Preview`（原始 NV21 帧）、`PreviewSampled`（按间隔截取预览区域） |
 | `CameraFrameTransformToken` | 可跨回调保留的轻量令牌，用于校验异步结果是否仍属于当前变换 |
@@ -41,14 +41,15 @@
 
 - 启用 `FrameProcessor.Preview` 时，`previewResolution` 是原始帧分辨率；否则是预览流分辨率。
 - `previewResolution` 在会话首帧上屏时发布，会话停止后为 `IntSize.Zero`。
-- `focusState` 在活动会话无错误运行期间反映实时自动对焦状态，不支持自动对焦、会话首帧上屏前、相机错误暂停或会话停止后为 `CameraFocusState.Inactive`。
+- `focusState` 在活动会话无错误运行期间反映实时对焦状态，不支持对焦时固定为 `CameraFocusState.Unsupported`；会话首帧上屏前、相机错误暂停或会话停止后为 `CameraFocusState.Inactive`。
+- `isRequestFocusSupported` 表示活动会话无错误运行期间是否支持调用 `requestFocus()` 主动触发对焦（`true` 或 `false`）；会话首帧上屏前、相机错误暂停或会话停止后为 `null`。
 - `failure` 只保存需要重新枚举设备或重建相机会话的当前故障。
 - 其他普通异常只通过 `CameraPreview.onError` 报告。
 
 ### 帧数据
 
 - `Preview` 输出 NV21 原始帧，`PreviewSampled` 按间隔输出预览区域截图。
-- `CameraFrame.focusState` 记录采集该帧（原始帧入队或采样帧截图）时的自动对焦状态。
+- `CameraFrame.focusState` 记录采集该帧（原始帧入队或采样帧截图）时的对焦状态。
 - `CameraFrame.Preview.data` 和 `CameraFrame.PreviewSampled.data` 只保证在同步回调期间有效。
 - 允许跨回调保留的是数据副本、独立 `Bitmap` 或 `CameraFrameTransformToken`。
 - `CameraFrame.Preview` 只在 NV21 数据和宽高有效时创建。
@@ -67,8 +68,8 @@
 - 截图异常同时通过 `CameraPreview.onError` 报告。
 - 成功返回的独立 Bitmap 由调用方负责回收。
 - `requestFocus()` 必须在主线程调用。
-- `requestFocus()` 在当前摄像头支持自动对焦（`CONTROL_AF_MODE_AUTO`）且支持中心对焦分区时对画面中心触发一次对焦。
-- 设备不支持自动对焦或对焦分区、预览未运行或已离开组合时，`requestFocus()` 安全忽略。
+- `requestFocus()` 在 `isRequestFocusSupported` 为 `true`（当前摄像头支持 `CONTROL_AF_MODE_AUTO` 且支持中心对焦分区，且活动会话无错误运行）时对画面中心触发一次对焦。
+- `isRequestFocusSupported` 不为 `true` 或已离开组合时，`requestFocus()` 安全忽略。
 
 ## 内部模块分层
 
@@ -81,7 +82,7 @@
 | `CameraDeviceInfo.kt` / `CameraDevicesState.kt` / `CameraDevicesLoader.kt` | 设备模型、设备状态、平台顺序匹配与带版本号去重的异步设备枚举 |
 | `CameraSession.kt` / `ListenableFutures.kt` | 单次 CameraX 生命周期绑定、流状态首帧门控、截图、相机状态错误转发与 `ListenableFuture` 回调解包 |
 | `CameraFocusState.kt` / `CameraFocusStateMonitor.kt` | 公开对焦状态枚举、Camera2 `CONTROL_AF_STATE` 监听去重与扫描超时兜底 |
-| `CameraFocusController.kt` | 自动对焦能力检测、单次自动对焦首帧触发与显式中心对焦请求 |
+| `CameraFocusController.kt` | 对焦能力检测、单次对焦首帧自动触发与显式中心对焦请求 |
 | `CameraFramePipeline.kt` | 分析单线程执行器、原始帧分析器与动态间隔采样器 |
 
 ## 设备枚举与手动恢复
@@ -120,7 +121,7 @@
 - 以 `PreviewView.previewStreamState` 变为 `STREAMING` 作为会话首帧上屏。
 - 重新绑定时 `previewStreamState` 可能仍保留上一个会话的 `STREAMING`，新会话必须先观察到非 `STREAMING` 状态，之后的 `STREAMING` 才算首帧。
 - 首帧上屏前不得发布可用的 transform identity，首帧前创建的 token 在首帧后也保持无效。
-- 首帧上屏时才读取 `ResolutionInfo`，发布会话布局、`previewResolution`、`focusState` 并清除会话故障。
+- 首帧上屏时才读取 `ResolutionInfo`，发布会话布局、`previewResolution`、`focusState`、`isRequestFocusSupported` 并清除会话故障。
 - 预览流停止时清除当前会话，但保留最近显示的会话布局，使旧画面在新会话首帧前维持原位置和比例。
 
 ## 预览布局、尺寸与镜像
@@ -140,7 +141,9 @@
 ## 对焦
 
 - 使用 CameraX 默认对焦策略，设备支持 `CONTROL_AF_MODE_CONTINUOUS_PICTURE` 时为连续对焦。
-- 通过 `Preview` 的 `Camera2Interop` 会话捕获回调实时读取 `CaptureResult.CONTROL_AF_STATE` 并映射为 `CameraFocusState`。
+- 支持 `CONTROL_AF_MODE_CONTINUOUS_PICTURE`，或支持 `CONTROL_AF_MODE_AUTO` 且支持中心 AF 分区时具备对焦能力；两者都不满足时首帧上屏后 `focusState` 固定为 `CameraFocusState.Unsupported`，且不启动 `CONTROL_AF_STATE` 监听。
+- 支持 `CONTROL_AF_MODE_AUTO` 且支持中心 AF 分区时支持主动触发对焦，活动会话无错误运行期间 `isRequestFocusSupported` 为 `true`，不支持时为 `false`，会话未运行或错误暂停期间为 `null`。
+- 具备对焦能力的会话通过 `Preview` 的 `Camera2Interop` 会话捕获回调实时读取 `CaptureResult.CONTROL_AF_STATE` 并映射为 `CameraFocusState`。
 - `PASSIVE_SCAN` 与 `ACTIVE_SCAN` 映射为 `Scanning`；`PASSIVE_FOCUSED` 与 `FOCUSED_LOCKED` 映射为 `Focused`；`PASSIVE_UNFOCUSED` 与 `NOT_FOCUSED_LOCKED` 映射为 `Unfocused`；`INACTIVE` 或未上报映射为 `Inactive`。
 - 单轮对焦扫描持续达到 `3000ms` 仍未结束时降级为 `Unfocused`，避免异常 HAL 长期卡在扫描态；切换扫描模式或离开扫描态后重新计时。
 - 对焦状态监听在相机线程去重，状态变化时切主线程写入 `CameraPreviewState` 快照与 `focusState`，且不会轮换 transform identity。
@@ -204,13 +207,13 @@
 
 | 测试类 | 覆盖范围 |
 |---|---|
-| `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、对焦状态跨会话隔离与 token 保持、采样帧对焦状态记录、故障优先级与自动重连清理、首帧前相机状态错误去重与保留、截图渲染、宽高比选择、分析分辨率上限过滤 |
+| `CameraPreviewStateTest` | 原始帧与采样帧矩阵、裁剪区域与无效原始帧布局校验、四个旋转方向、目标镜像与前后置切换首帧镜像派生、token 失效、会话替换、对焦状态与主动对焦能力 `isRequestFocusSupported`（含 `Unsupported`、被动连续对焦、暂停恢复置 `null`、跨会话隔离与 token 保持）、采样帧对焦状态记录、故障优先级与自动重连清理、首帧前相机状态错误去重与保留、截图渲染、宽高比选择、分析分辨率上限过滤 |
 | `Nv21Test` | YUV_420_888 行列步长转换、NV21 尺寸校验、`toBitmap()` |
 | `CameraDevicesStateTest` | 设备发布、同一异常连续失败、过期与关闭后的结果 |
 | `CameraFocusStateMonitorTest` | Camera2 对焦状态映射、相机线程去重、扫描超时降级重置与停启关闭隔离 |
-| `CameraFocusControllerTest` | 自动对焦能力分级与自动取消策略、单次自动对焦首帧触发与重复启动幂等、停启恢复触发、连续对焦显式触发与首帧跳过、定焦忽略、同步与异步对焦异常转发、取消与关闭后错误过滤 |
+| `CameraFocusControllerTest` | 对焦能力与 `isRequestFocusSupported` 分级及自动取消策略、单次对焦首帧自动触发与重复启动幂等、停启恢复触发、连续对焦显式触发与首帧跳过、定焦与被动连续对焦忽略、同步与异步对焦异常转发、取消与关闭后错误过滤 |
 | `CameraFramePipelineTest` | 原始帧转换期关闭、会话切换与排队期间停止恢复的丢弃及跨会话 token 隔离、原始帧入队对焦状态记录、采样背压丢帧、停止或停启后跳过排队帧、Bitmap 回收、间隔动态缩短重排、执行器关闭时拒绝任务与资源回收、线程中断隔离 |
-| `CameraPreviewIntegrationTest` | 真实相机下的 NV21 帧与旋转、采样帧、截图镜像、`Fit` 留边布局、平台设备顺序、cameraId 选择与错误、retry 刷新协调与连续重试、运行期抢占重连的采样与对焦状态暂停恢复及故障自动清除、布局与镜像变化不重建会话、帧处理模式变化重建会话、Lifecycle 停止与恢复及排队旧帧隔离、退出组合后重置状态并关闭分析线程 |
+| `CameraPreviewIntegrationTest` | 真实相机下的 NV21 帧与旋转、采样帧、截图镜像、`Fit` 留边布局、平台设备顺序、cameraId 选择与各摄像头对焦能力校验、错误报告、retry 刷新协调与连续重试、运行期抢占重连的采样与对焦状态及 `isRequestFocusSupported` 暂停恢复和故障自动清除、布局与镜像变化不重建会话、帧处理模式变化重建会话、Lifecycle 停止与恢复及排队旧帧隔离、退出组合后重置状态并关闭分析线程 |
 | `CameraManifestTest` | 合并后的相机硬件特性仍为可选 |
 
 - 仪器测试 APK 的 targetSdk 与 compileSdk 保持一致，避免只覆盖旧版兼容行为。

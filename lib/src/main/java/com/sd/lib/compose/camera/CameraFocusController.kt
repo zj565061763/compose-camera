@@ -12,20 +12,24 @@ import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executor
 
-internal enum class CameraFocusCapability {
-  Unsupported,
-  AutoFocusOnly,
-  Continuous,
+internal enum class CameraFocusCapability(
+  val isFocusSupported: Boolean,
+  val isRequestFocusSupported: Boolean,
+) {
+  Unsupported(isFocusSupported = false, isRequestFocusSupported = false),
+  ContinuousPassive(isFocusSupported = true, isRequestFocusSupported = false),
+  AutoFocusOnly(isFocusSupported = true, isRequestFocusSupported = true),
+  Continuous(isFocusSupported = true, isRequestFocusSupported = true),
 }
 
 internal interface CameraFocusOperations {
   val capability: CameraFocusCapability
 
-  /** 触发一次中心对焦；设备不支持对焦测光分区时安全忽略，异步结果在主线程通过 [onResult] 回调 */
+  /** 触发一次中心对焦，异步结果在主线程通过 [onResult] 回调 */
   fun triggerCenterFocus(onResult: (Throwable?) -> Unit)
 }
 
-/** 仅支持单次自动对焦时在首帧上屏后自动对焦一次，并在支持自动对焦时响应 [requestFocus] */
+/** 仅支持单次对焦时在首帧上屏后自动对焦一次，并在支持主动触发对焦时响应 [requestFocus] */
 internal class CameraFocusController(
   private val operations: CameraFocusOperations,
   private val onError: (Throwable) -> Unit,
@@ -33,11 +37,13 @@ internal class CameraFocusController(
   private var _isSessionActive = false
   private var _closed = false
 
+  val capability: CameraFocusCapability = operations.capability
+
   @MainThread
   fun onSessionStarted() {
     if (_closed || _isSessionActive) return
     _isSessionActive = true
-    if (operations.capability == CameraFocusCapability.AutoFocusOnly) requestFocus()
+    if (capability == CameraFocusCapability.AutoFocusOnly) requestFocus()
   }
 
   @MainThread
@@ -47,7 +53,7 @@ internal class CameraFocusController(
 
   @MainThread
   fun requestFocus() {
-    if (_closed || !_isSessionActive || operations.capability == CameraFocusCapability.Unsupported) return
+    if (_closed || !_isSessionActive || !capability.isRequestFocusSupported) return
     operations.triggerCenterFocus { error ->
       if (!_closed && error != null) onError(error)
     }
@@ -69,14 +75,6 @@ internal class CameraXFocusOperations(
   override fun triggerCenterFocus(onResult: (Throwable?) -> Unit) {
     // 单次对焦禁用自动取消以保持焦点，连续对焦保留自动取消以恢复连续对焦
     val action = createCenterFocusAction(disableAutoCancel = capability == CameraFocusCapability.AutoFocusOnly)
-    // 部分支持 AF_MODE_AUTO 的外接或模拟器摄像头没有 AF 测光分区，直接调用会抛 IllegalArgumentException
-    val isSupported = try {
-      camera.cameraInfo.isFocusMeteringSupported(action)
-    } catch (_: Exception) {
-      false
-    }
-    if (!isSupported) return
-
     val future = try {
       camera.cameraControl.startFocusAndMetering(action)
     } catch (error: Exception) {
@@ -100,18 +98,28 @@ internal fun CameraInfo.focusCapability(): CameraFocusCapability {
   } catch (_: Exception) {
     null
   }
-  return resolveFocusCapability(modes)
+  return resolveFocusCapability(modes) {
+    try {
+      isFocusMeteringSupported(createCenterFocusAction(disableAutoCancel = false))
+    } catch (_: Exception) {
+      false
+    }
+  }
 }
 
 /** CameraX 预览模板仅回退到 `CONTROL_AF_MODE_CONTINUOUS_PICTURE`，不会启用 `CONTROL_AF_MODE_CONTINUOUS_VIDEO` */
-internal fun resolveFocusCapability(modes: IntArray?): CameraFocusCapability {
-  if (modes == null || CameraCharacteristics.CONTROL_AF_MODE_AUTO !in modes) {
-    return CameraFocusCapability.Unsupported
-  }
-  return if (CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE in modes) {
-    CameraFocusCapability.Continuous
-  } else {
-    CameraFocusCapability.AutoFocusOnly
+internal inline fun resolveFocusCapability(
+  modes: IntArray?,
+  isCenterMeteringSupported: () -> Boolean,
+): CameraFocusCapability {
+  if (modes == null) return CameraFocusCapability.Unsupported
+  val hasContinuous = CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE in modes
+  val canRequestFocus = CameraCharacteristics.CONTROL_AF_MODE_AUTO in modes && isCenterMeteringSupported()
+  return when {
+    hasContinuous && canRequestFocus -> CameraFocusCapability.Continuous
+    hasContinuous -> CameraFocusCapability.ContinuousPassive
+    canRequestFocus -> CameraFocusCapability.AutoFocusOnly
+    else -> CameraFocusCapability.Unsupported
   }
 }
 

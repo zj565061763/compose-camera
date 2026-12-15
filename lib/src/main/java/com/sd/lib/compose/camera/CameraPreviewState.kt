@@ -39,6 +39,7 @@ class CameraPreviewState internal constructor() {
   private val _snapshot = AtomicReference(PreviewSnapshot())
   private val _previewResolution = mutableStateOf(IntSize.Zero)
   private val _focusState = mutableStateOf(CameraFocusState.Inactive)
+  private val _isRequestFocusSupported = mutableStateOf<Boolean?>(null)
   private val _failure = mutableStateOf<Throwable?>(null)
   private val _displayedSession = mutableStateOf<PreviewSession?>(null)
   private val _retryGeneration = mutableIntStateOf(0)
@@ -54,8 +55,11 @@ class CameraPreviewState internal constructor() {
   /** 当前会话的帧分辨率（启用原始帧处理时为原始帧分辨率，否则为预览流分辨率），会话未运行时为 [IntSize.Zero] */
   val previewResolution: State<IntSize> = _previewResolution
 
-  /** 当前会话的自动对焦状态，不支持自动对焦或会话未运行时为 [CameraFocusState.Inactive] */
+  /** 当前会话的对焦状态，会话未运行时为 [CameraFocusState.Inactive]，不支持对焦时为 [CameraFocusState.Unsupported] */
   val focusState: State<CameraFocusState> = _focusState
+
+  /** 当前会话是否支持调用 [requestFocus] 主动触发对焦，会话未运行时为 `null` */
+  val isRequestFocusSupported: State<Boolean?> = _isRequestFocusSupported
 
   /** 需要重新枚举设备或重建相机会话的当前故障，其他普通异常只通过 [CameraPreview] 的 `onError` 报告 */
   val failure: State<Throwable?> = _failure
@@ -71,7 +75,7 @@ class CameraPreviewState internal constructor() {
     return _sessionController?.takeScreenshot(mirrorMode)
   }
 
-  /** 对画面中心请求一次自动对焦；设备不支持自动对焦、预览未运行或已离开组合时忽略 */
+  /** 对画面中心请求一次对焦；当前会话未运行或不支持主动触发对焦（[isRequestFocusSupported] 不为 `true`）时忽略 */
   @MainThread
   fun requestFocus() {
     _sessionController?.requestFocus()
@@ -157,6 +161,14 @@ class CameraPreviewState internal constructor() {
     _focusState.value = focusState
   }
 
+  /** 切换当前活动会话在相机错误暂停与恢复时的对焦状态与主动对焦能力，不轮换 transform identity */
+  @MainThread
+  internal fun setSessionFocusActive(session: PreviewSession, isActive: Boolean) {
+    if (_snapshot.get().session !== session) return
+    updateFocusState(session, if (isActive) session.initialFocusState() else CameraFocusState.Inactive)
+    _isRequestFocusSupported.value = if (isActive) session.focusCapability.isRequestFocusSupported else null
+  }
+
   @MainThread
   internal fun updatePreviewLayout(previewSize: IntSize, contentScale: ContentScale, mirrorMode: CameraMirrorMode) {
     publish { it.copy(previewSize = previewSize, contentScale = contentScale, mirrorMode = mirrorMode) }
@@ -165,10 +177,12 @@ class CameraPreviewState internal constructor() {
   /** 预览首帧已经上屏，开始发布坐标变换 */
   @MainThread
   internal fun startSession(session: PreviewSession) {
-    publish { it.copy(session = session, focusState = CameraFocusState.Inactive) }
+    val focusState = session.initialFocusState()
+    publish { it.copy(session = session, focusState = focusState) }
     _displayedSession.value = session
     _previewResolution.value = session.resolution
-    _focusState.value = CameraFocusState.Inactive
+    _focusState.value = focusState
+    _isRequestFocusSupported.value = session.focusCapability.isRequestFocusSupported
     _sessionFailure = null
     updateFailure()
   }
@@ -179,6 +193,7 @@ class CameraPreviewState internal constructor() {
     publish { it.copy(session = null, focusState = CameraFocusState.Inactive) }
     _previewResolution.value = IntSize.Zero
     _focusState.value = CameraFocusState.Inactive
+    _isRequestFocusSupported.value = null
   }
 
   @MainThread
@@ -257,6 +272,7 @@ class CameraPreviewState internal constructor() {
     _displayedSession.value = null
     _previewResolution.value = IntSize.Zero
     _focusState.value = CameraFocusState.Inactive
+    _isRequestFocusSupported.value = null
     _sessionFailure = null
     _devicesFailure = null
     updateFailure()
@@ -315,6 +331,14 @@ private data class PreviewSnapshot(
   val isMirrored: Boolean = false,
   val geometry: PreviewGeometry? = null,
 )
+
+private fun PreviewSession.initialFocusState(): CameraFocusState {
+  return if (focusCapability.isFocusSupported) {
+    CameraFocusState.Inactive
+  } else {
+    CameraFocusState.Unsupported
+  }
+}
 
 /** 按快照几何与平台镜像差异截取并渲染预览画面 */
 private fun capturePreviewBitmap(

@@ -10,7 +10,7 @@ sealed interface CameraFrame {
   /** 把帧顺时针旋转到当前预览方向所需的角度 */
   val rotationDegrees: Int
 
-  /** 采集该帧时的摄像头自动对焦状态 */
+  /** 采集该帧时的摄像头对焦状态 */
   val focusState: CameraFocusState
 
   /** 可在帧回调结束后保留，用于判断异步结果是否仍属于当前预览变换 */

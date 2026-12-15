@@ -77,49 +77,95 @@ class CameraFocusControllerTest {
 
   @Test
   @UiThreadTest
-  fun unsupportedFocus_ignoresStartAndExplicitRequest() {
-    val operations = FakeCameraFocusOperations(capability = CameraFocusCapability.Unsupported)
-    val controller = CameraFocusController(operations) {}
+  fun unsupportedAndContinuousPassiveFocus_ignoreStartAndExplicitRequest() {
+    listOf(
+      CameraFocusCapability.Unsupported,
+      CameraFocusCapability.ContinuousPassive,
+    ).forEach { capability ->
+      val operations = FakeCameraFocusOperations(capability = capability)
+      val controller = CameraFocusController(operations) {}
 
-    controller.onSessionStarted()
-    controller.requestFocus()
+      controller.onSessionStarted()
+      controller.requestFocus()
 
-    assertThat(operations.triggerCount).isEqualTo(0)
+      assertThat(operations.triggerCount).isEqualTo(0)
+    }
   }
 
   @Test
-  fun resolveFocusCapability_classifiesModesAndConfiguresAutoCancel() {
-    assertThat(resolveFocusCapability(null)).isEqualTo(CameraFocusCapability.Unsupported)
+  fun resolveFocusCapability_classifiesModesAndMeteringSupportAndConfiguresAutoCancel() {
     assertThat(
-      resolveFocusCapability(intArrayOf(CameraCharacteristics.CONTROL_AF_MODE_OFF)),
+      resolveFocusCapability(modes = null) {
+        throw AssertionError("Should not query metering support without AF modes")
+      },
     ).isEqualTo(CameraFocusCapability.Unsupported)
     assertThat(
-      resolveFocusCapability(intArrayOf(CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE)),
+      resolveFocusCapability(modes = intArrayOf(CameraCharacteristics.CONTROL_AF_MODE_OFF)) {
+        throw AssertionError("Should not query metering support without AF_MODE_AUTO")
+      },
     ).isEqualTo(CameraFocusCapability.Unsupported)
     assertThat(
       resolveFocusCapability(
-        intArrayOf(
+        modes = intArrayOf(
           CameraCharacteristics.CONTROL_AF_MODE_OFF,
           CameraCharacteristics.CONTROL_AF_MODE_AUTO,
         ),
-      ),
-    ).isEqualTo(CameraFocusCapability.AutoFocusOnly)
+      ) { false },
+    ).isEqualTo(CameraFocusCapability.Unsupported)
     assertThat(
       resolveFocusCapability(
-        intArrayOf(
+        modes = intArrayOf(
+          CameraCharacteristics.CONTROL_AF_MODE_OFF,
+          CameraCharacteristics.CONTROL_AF_MODE_AUTO,
+        ),
+      ) { true },
+    ).isEqualTo(CameraFocusCapability.AutoFocusOnly)
+    assertThat(
+      resolveFocusCapability(modes = intArrayOf(CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE)) {
+        throw AssertionError("Should not query metering support without AF_MODE_AUTO")
+      },
+    ).isEqualTo(CameraFocusCapability.ContinuousPassive)
+    assertThat(
+      resolveFocusCapability(
+        modes = intArrayOf(
           CameraCharacteristics.CONTROL_AF_MODE_AUTO,
           CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
         ),
-      ),
+      ) { false },
+    ).isEqualTo(CameraFocusCapability.ContinuousPassive)
+    assertThat(
+      resolveFocusCapability(
+        modes = intArrayOf(
+          CameraCharacteristics.CONTROL_AF_MODE_AUTO,
+          CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+        ),
+      ) { true },
     ).isEqualTo(CameraFocusCapability.Continuous)
     assertThat(
       resolveFocusCapability(
-        intArrayOf(
+        modes = intArrayOf(
           CameraCharacteristics.CONTROL_AF_MODE_AUTO,
           CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
         ),
-      ),
+      ) { true },
     ).isEqualTo(CameraFocusCapability.AutoFocusOnly)
+    assertThat(
+      resolveFocusCapability(
+        modes = intArrayOf(
+          CameraCharacteristics.CONTROL_AF_MODE_AUTO,
+          CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+        ),
+      ) { false },
+    ).isEqualTo(CameraFocusCapability.Unsupported)
+
+    assertThat(CameraFocusCapability.Unsupported.isFocusSupported).isFalse()
+    assertThat(CameraFocusCapability.Unsupported.isRequestFocusSupported).isFalse()
+    assertThat(CameraFocusCapability.ContinuousPassive.isFocusSupported).isTrue()
+    assertThat(CameraFocusCapability.ContinuousPassive.isRequestFocusSupported).isFalse()
+    assertThat(CameraFocusCapability.AutoFocusOnly.isFocusSupported).isTrue()
+    assertThat(CameraFocusCapability.AutoFocusOnly.isRequestFocusSupported).isTrue()
+    assertThat(CameraFocusCapability.Continuous.isFocusSupported).isTrue()
+    assertThat(CameraFocusCapability.Continuous.isRequestFocusSupported).isTrue()
 
     assertThat(createCenterFocusAction(disableAutoCancel = true).isAutoCancelEnabled).isFalse()
     assertThat(createCenterFocusAction(disableAutoCancel = false).isAutoCancelEnabled).isTrue()
@@ -153,7 +199,7 @@ class CameraFocusControllerTest {
     val syncError = IllegalArgumentException("unsupported metering")
     val syncResults = mutableListOf<Throwable?>()
     val syncOperations = CameraXFocusOperations(
-      camera = fakeCamera(isSupported = true) { throw syncError },
+      camera = fakeCamera { throw syncError },
       mainExecutor = Executor(Runnable::run),
     )
     syncOperations.triggerCenterFocus(syncResults::add)
@@ -162,7 +208,7 @@ class CameraFocusControllerTest {
     val asyncError = IllegalStateException("async focus failed")
     val asyncResults = mutableListOf<Throwable?>()
     val asyncOperations = CameraXFocusOperations(
-      camera = fakeCamera(isSupported = true) { immediateThrowingFuture(ExecutionException(asyncError)) },
+      camera = fakeCamera { immediateThrowingFuture(ExecutionException(asyncError)) },
       mainExecutor = Executor(Runnable::run),
     )
     asyncOperations.triggerCenterFocus(asyncResults::add)
@@ -170,21 +216,13 @@ class CameraFocusControllerTest {
 
     val canceledResults = mutableListOf<Throwable?>()
     val canceledOperations = CameraXFocusOperations(
-      camera = fakeCamera(isSupported = true) {
+      camera = fakeCamera {
         immediateThrowingFuture(ExecutionException(CameraControl.OperationCanceledException("canceled")))
       },
       mainExecutor = Executor(Runnable::run),
     )
     canceledOperations.triggerCenterFocus(canceledResults::add)
     assertThat(canceledResults).containsExactly(null)
-
-    val unsupportedResults = mutableListOf<Throwable?>()
-    val unsupportedOperations = CameraXFocusOperations(
-      camera = fakeCamera(isSupported = false) { throw AssertionError("Should not start focus") },
-      mainExecutor = Executor(Runnable::run),
-    )
-    unsupportedOperations.triggerCenterFocus(unsupportedResults::add)
-    assertThat(unsupportedResults).isEmpty()
   }
 }
 
@@ -224,7 +262,6 @@ private class FakeCameraFocusOperations(
 }
 
 private fun fakeCamera(
-  isSupported: Boolean,
   startFocus: () -> ListenableFuture<FocusMeteringResult>,
 ): Camera {
   val classLoader = Camera::class.java.classLoader
@@ -232,10 +269,7 @@ private fun fakeCamera(
     classLoader,
     arrayOf(CameraInfo::class.java),
   ) { _, method, _ ->
-    when (method.name) {
-      "isFocusMeteringSupported" -> isSupported
-      else -> throw UnsupportedOperationException(method.name)
-    }
+    throw UnsupportedOperationException(method.name)
   } as CameraInfo
   val cameraControl = Proxy.newProxyInstance(
     classLoader,

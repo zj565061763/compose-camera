@@ -116,6 +116,7 @@ private fun CameraContent(
 
   val previewResolution = state.previewResolution.value
   val focusState by state.focusState
+  val isRequestFocusSupported by state.isRequestFocusSupported
   val previewFailure by state.failure
 
   DisposableEffect(screenshot) {
@@ -200,6 +201,7 @@ private fun CameraContent(
     }
 
     Button(
+      enabled = isRequestFocusSupported == true,
       onClick = state::requestFocus,
     ) {
       Text(text = "对焦")

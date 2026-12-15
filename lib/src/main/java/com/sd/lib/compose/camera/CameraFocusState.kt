@@ -1,9 +1,12 @@
 package com.sd.lib.compose.camera
 
-/** 摄像头自动对焦状态 */
+/** 摄像头对焦状态 */
 enum class CameraFocusState {
-  /** 未激活自动对焦、尚未开始对焦或会话未运行 */
+  /** 会话未运行，或支持对焦但当前未激活 */
   Inactive,
+
+  /** 当前摄像头不支持对焦 */
+  Unsupported,
 
   /** 正在对焦扫描 */
   Scanning,

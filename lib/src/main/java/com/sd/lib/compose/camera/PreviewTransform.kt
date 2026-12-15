@@ -25,6 +25,7 @@ internal class PreviewSession(
   val resolution: IntSize,
   /** 原始帧的缓冲区布局，未启用原始帧处理时为 `null` */
   val rawFrame: RawFrameLayout?,
+  val focusCapability: CameraFocusCapability = CameraFocusCapability.Continuous,
 )
 
 /** 原始帧缓冲区中与预览同视野的区域，以及把它转到显示方向所需的角度 */
