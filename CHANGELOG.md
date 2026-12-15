@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+### ✨ Features
+
+- 新增 `CameraFocusState` 与 `CameraPreviewState.focusState`，暴露当前会话的自动对焦状态，不支持自动对焦或会话未运行时为 `CameraFocusState.Inactive`。
+- 新增 `CameraFrame.focusState`，记录采集该帧时的摄像头自动对焦状态。
+
 ## 2.0.0
 
 ### ✨ Features
