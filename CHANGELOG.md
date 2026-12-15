@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.2
+
+### ✨ Features
+
+- 新增 `CameraFocusState.Unsupported`，当前摄像头不支持对焦时 `CameraPreviewState.focusState` 与 `CameraFrame.focusState` 发布为 `CameraFocusState.Unsupported`，会话未运行时仍为 `CameraFocusState.Inactive`。
+- 新增 `CameraPreviewState.isRequestFocusSupported`，暴露当前会话是否支持调用 `requestFocus()` 主动触发对焦，会话未运行时为 `null`。
+
 ## 2.0.1
 
 ### ✨ Features
